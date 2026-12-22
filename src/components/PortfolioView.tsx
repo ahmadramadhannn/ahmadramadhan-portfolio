@@ -387,6 +387,7 @@ export function PortfolioView({
                     src={ABOUT_IMAGE_URL}
                     alt="Warm sunlit desk with open sketchbook, brass pen, laptop, and small plant"
                     referrerPolicy="no-referrer"
+                    decoding="async"
                     onError={() => handleImageError('about')}
                     className="h-full w-full object-cover object-center"
                   />
@@ -529,6 +530,8 @@ export function PortfolioView({
                             src={project.imageUrl}
                             alt={project.title}
                             referrerPolicy="no-referrer"
+                            loading="lazy"
+                            decoding="async"
                             onError={() => handleImageError(project.id)}
                             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                           />
