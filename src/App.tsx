@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { JOURNEY_CHAPTERS } from './data/portfolio';
-import { JourneyView } from './components/JourneyView';
 import { LandingPortal } from './components/LandingPortal';
 import { PortfolioView } from './components/PortfolioView';
+
+const JourneyView = lazy(() =>
+  import('./components/JourneyView').then((module) => ({
+    default: module.JourneyView,
+  }))
+);
 
 type ActiveView = 'welcome' | 'portfolio' | 'journey';
 
@@ -125,12 +130,20 @@ export default function App() {
 
   if (route.view === 'journey') {
     return (
-      <JourneyView
-        initialStage={route.stage}
-        onBackHome={navigateHome}
-        onOpenPortfolio={() => navigatePortfolio('projects')}
-        onStageHashChange={handleStageHashChange}
-      />
+      <Suspense
+        fallback={
+          <div className="flex h-[100dvh] w-full items-center justify-center bg-[#f6e2be] text-sm font-semibold text-[#6b5748]">
+            Preparing your 3D journey…
+          </div>
+        }
+      >
+        <JourneyView
+          initialStage={route.stage}
+          onBackHome={navigateHome}
+          onOpenPortfolio={() => navigatePortfolio('projects')}
+          onStageHashChange={handleStageHashChange}
+        />
+      </Suspense>
     );
   }
 

@@ -8,9 +8,9 @@ import {
 import {
   createCloud,
   createStageDiorama,
-  createTraveler,
   type StageDioramaHandle,
 } from './models';
+import { createTraveler } from './traveler';
 import {
   createContactShadowTexture,
   createDynamicSkyTexture,
@@ -75,6 +75,34 @@ interface StoryGemEntry {
   ring: THREE.Mesh;
   baseY: number;
   popTimer: number;
+}
+
+const SUN_HEIGHTS = [5.2, 4.7, 3.8, 0.8, 2.3, 3.4, 5.4, 1.35];
+
+function disposeSceneResources(root: THREE.Object3D) {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
+
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.geometry) geometries.add(mesh.geometry);
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of list) {
+      if (!mat) continue;
+      materials.add(mat);
+      for (const value of Object.values(mat)) {
+        if (value && (value as THREE.Texture).isTexture) {
+          textures.add(value as THREE.Texture);
+        }
+      }
+    }
+  });
+
+  textures.forEach((t) => t.dispose());
+  materials.forEach((m) => m.dispose());
+  geometries.forEach((g) => g.dispose());
 }
 
 function detectSoftwareGl(): boolean {
@@ -281,8 +309,7 @@ export class JourneyEngine {
     this.camera.lookAt(0.15, 1.55, -0.35);
 
     // Distant glowing horizon sun/moon disc shifting height & warmth per life stage
-    const sunHeights = [5.2, 4.7, 3.8, 0.8, 2.3, 3.4, 5.4];
-    this.sunDiscTargetY = sunHeights[this.currentStageIdx] ?? 3.4;
+    this.sunDiscTargetY = SUN_HEIGHTS[this.currentStageIdx] ?? 3.4;
     const sunGeo = new THREE.SphereGeometry(2.35, 24, 24);
     this.sunDiscMat = new THREE.MeshBasicMaterial({
       color: initialChapter.sunColor,
@@ -539,8 +566,7 @@ export class JourneyEngine {
     active.scale.setScalar(0.8);
 
     const ch = JOURNEY_CHAPTERS[nextIdx];
-    const sunHeights = [5.2, 4.7, 3.8, 0.8, 2.3, 3.4, 5.4, 1.35];
-    this.sunDiscTargetY = sunHeights[nextIdx] ?? 3.4;
+    this.sunDiscTargetY = SUN_HEIGHTS[nextIdx] ?? 3.4;
     const isNightStage = JOURNEY_CHAPTERS[nextIdx]?.id === 'projects-showcase';
     this.targetSunIntensity = isNightStage ? 0.92 : 1.55;
     this.targetHemiIntensity = isNightStage ? 0.42 : 0.65;
@@ -979,10 +1005,19 @@ export class JourneyEngine {
     }
 
     // Keep character anchored smoothly onto the floating miniature stage & wide aisle!
+    // On portrait screens, center the character instead of clipping the left-edge stage offset.
+    const portraitFactor = THREE.MathUtils.clamp(
+      (1.05 - this.camera.aspect) / 0.55,
+      0,
+      1
+    );
+    const effectiveCharX =
+      this.targetCharX * (1 - portraitFactor * 0.88);
+    const lookX = THREE.MathUtils.lerp(0.08, effectiveCharX, portraitFactor);
     const stageFloatY = activeDiorama.group.position.y;
     this.traveler.group.position.x = THREE.MathUtils.damp(
       this.traveler.group.position.x,
-      this.targetCharX,
+      effectiveCharX,
       4.5,
       dt
     );
@@ -1025,7 +1060,7 @@ export class JourneyEngine {
     if (this.charAction === 'wave') {
       this.traveler.rightArm.rotation.z = THREE.MathUtils.damp(
         this.traveler.rightArm.rotation.z,
-        2.35 + Math.sin(elapsed * 13) * 0.35,
+        2.62 + Math.sin(elapsed * 13) * 0.3,
         14,
         dt
       );
@@ -1096,6 +1131,7 @@ export class JourneyEngine {
       this.traveler.body.position.y = Math.sin(elapsed * 2.5) * 0.05 + this.playerY;
       this.spinAngle = THREE.MathUtils.damp(this.spinAngle, 0, 10, dt);
     }
+    this.traveler.updateAnimation(dt, elapsed, this.charAction, this.playerY);
 
     // Smoothly orbit the entire miniature stage when dragging!
     this.orbitYaw = THREE.MathUtils.damp(
@@ -1224,7 +1260,7 @@ export class JourneyEngine {
     // 11. Subtle inviting parallax around the hero diorama (wider framing on Stage 7!)
     this.camera.position.x = THREE.MathUtils.damp(
       this.camera.position.x,
-      this.pointerNDC.x * 0.65,
+      lookX + this.pointerNDC.x * 0.65 * (1 - portraitFactor * 0.5),
       3.5,
       dt
     );
@@ -1236,11 +1272,11 @@ export class JourneyEngine {
     );
     this.camera.position.z = THREE.MathUtils.damp(
       this.camera.position.z,
-      this.targetCamZ,
+      this.targetCamZ * (1 + portraitFactor * 0.3),
       3.5,
       dt
     );
-    this.camera.lookAt(0.08, this.targetLookY, -0.45);
+    this.camera.lookAt(lookX, this.targetLookY, -0.45);
 
     // 11b. Animate & project active stage 3D story beacons into interactive screen pins
     const activeGems = this.storyGemsByStage.get(this.currentStageIdx) ?? [];
@@ -1294,10 +1330,7 @@ export class JourneyEngine {
     }
 
     // 12. Project head position (accounting for stage orbit!) to 2D screen coords
-    this.traveler.group.getWorldPosition(_headWorld);
-    _headWorld.y +=
-      THREE.MathUtils.lerp(1.92, 2.55, this.currentGrowth) +
-      Math.max(0, this.playerY);
+    this.traveler.headAnchor.getWorldPosition(_headWorld);
     _headWorld.project(this.camera);
     const sx = ((_headWorld.x + 1) / 2) * this.viewW;
     const sy = ((-_headWorld.y + 1) / 2) * this.viewH;
@@ -1331,6 +1364,8 @@ export class JourneyEngine {
       this.handleContextRestored
     );
 
+    disposeSceneResources(this.scene);
+    this.traveler.dispose();
     this.particleGeo.dispose();
     this.particleMat.dispose();
     this.disposables.forEach((d) => d.dispose());
