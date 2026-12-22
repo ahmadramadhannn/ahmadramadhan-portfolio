@@ -8,6 +8,7 @@ import {
   createEaselArtTexture,
   createExhibitionFloorTexture,
   createPlayRugTexture,
+  createPoolGlowTexture,
   createPosterTexture,
   createRetroComputerTexture,
   createSignTexture,
@@ -34,7 +35,7 @@ export interface StageDioramaHandle {
   group: THREE.Group;
   animatedParts: Array<{
     obj: THREE.Object3D;
-    kind: 'spinY' | 'spinZ' | 'bob' | 'orbit' | 'pulse' | 'rise';
+    kind: 'spinY' | 'spinZ' | 'bob' | 'orbit' | 'pulse' | 'rise' | 'shuttle';
     speed: number;
     baseY: number;
     phase: number;
@@ -65,10 +66,21 @@ function makeMat(
 
 function setShadow(obj: THREE.Object3D, cast = true, receive = true) {
   obj.traverse((child) => {
-    if ((child as THREE.Mesh).isMesh) {
-      child.castShadow = cast;
-      child.receiveShadow = receive;
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    let shouldCast = cast;
+    if (shouldCast) {
+      const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      const isBasic = Boolean((mat as THREE.MeshBasicMaterial | undefined)?.isMeshBasicMaterial);
+      const isPlane = mesh.geometry?.type === 'PlaneGeometry';
+      const emissiveIntensity =
+        (mat as THREE.MeshStandardMaterial | undefined)?.emissiveIntensity ?? 0;
+      if (isBasic || isPlane || emissiveIntensity >= 0.7) {
+        shouldCast = false;
+      }
     }
+    mesh.castShadow = shouldCast;
+    mesh.receiveShadow = receive;
   });
 }
 
@@ -1829,11 +1841,11 @@ export function createStageDiorama(
     sign5.position.set(-2.55, 0.02, 2.15);
     sign5.rotation.y = 0.32;
     group.add(sign5);
-  } else {
-    // Stage 7: Moonlit Night Maker Plaza — Spacious 6-Exhibit Symmetrical Arc!
+  } else if (index === 7) {
+    // Stage 7: Moonlit Night Maker Plaza — Spacious 14-Exhibit Symmetrical Amphitheater (7+7)!
     const floorTex = createExhibitionFloorTexture(maxAnisotropy);
     const awningTex = createAwningStripeTexture(maxAnisotropy);
-    buildPedestal(group, '#1d2738', '#141c29', '#0c121c', floorTex, 6.95);
+    buildPedestal(group, '#1d2738', '#141c29', '#0c121c', floorTex, 9.75);
 
     const darkSteelMat = makeMat('#1f2c3f', 0.36, 0.72);
     const charcoalPlinthMat = makeMat('#1a2333', 0.55, 0.35);
@@ -1881,23 +1893,23 @@ export function createStageDiorama(
 
     // Recessed glowing brass & teal exhibition rings spanning the wider terrazzo deck
     const outerTrim = new THREE.Mesh(
-      new THREE.TorusGeometry(6.8, 0.045, 8, 72),
+      new THREE.TorusGeometry(9.6, 0.045, 8, 88),
       glowAmberMat
     );
     outerTrim.rotation.x = Math.PI / 2;
     outerTrim.position.y = 0.04;
     const innerTrim = new THREE.Mesh(
-      new THREE.TorusGeometry(4.15, 0.028, 8, 60),
+      new THREE.TorusGeometry(5.65, 0.028, 8, 76),
       glowTealMat
     );
     innerTrim.rotation.x = Math.PI / 2;
     innerTrim.position.y = 0.032;
     group.add(outerTrim, innerTrim);
 
-    // Wide open steel-and-timber exhibition colonnade framing all 6 exhibits
+    // Wide open steel-and-timber exhibition colonnade framing all 14 exhibits
     const pavilion = new THREE.Group();
-    const arcRadius = 6.05;
-    const centerZ = -0.55;
+    const arcRadius = 8.7;
+    const centerZ = -1.05;
     const angles = [-2.6, -2.19, -1.78, -1.37, -0.96];
     for (let i = 0; i < angles.length; i++) {
       const a = angles[i];
@@ -1977,7 +1989,7 @@ export function createStageDiorama(
       maxAnisotropy
     );
     const signBoard = new THREE.Group();
-    signBoard.position.set(0, 4.46, -6.35);
+    signBoard.position.set(0, 4.46, -9.4);
     const signPostL = new THREE.Mesh(
       new THREE.CylinderGeometry(0.045, 0.045, 0.45, 8),
       brassMat
@@ -2004,12 +2016,47 @@ export function createStageDiorama(
     pavilion.add(signBoard);
     group.add(pavilion);
 
+    // Two broad overhead plaza lights replace 10 per-exhibit PointLights (~80% fewer fragment shader light loops)
+    const plazaWarmLight = new THREE.PointLight('#ffd28a', 2.1, 22, 1.2);
+    plazaWarmLight.position.set(-4.2, 5.2, 0.8);
+    const plazaCoolLight = new THREE.PointLight('#7fe6dc', 1.8, 22, 1.2);
+    plazaCoolLight.position.set(4.2, 5.2, 0.8);
+    group.add(plazaWarmLight, plazaCoolLight);
+    warmLights.push(
+      { light: plazaWarmLight, baseIntensity: 2.1, flicker: false },
+      { light: plazaCoolLight, baseIntensity: 1.8, flicker: false }
+    );
+
+    // Cached offscreen radial gradient texture shared by zero-cost additive floor glow pools
+    const poolGlowTex = createPoolGlowTexture();
+    const poolGeo = new THREE.PlaneGeometry(3.4, 3.4);
+    const poolMatCache = new Map<string, THREE.MeshBasicMaterial>();
+    const addGlowPool = (parent: THREE.Object3D, colorHex: string, scale = 1) => {
+      let mat = poolMatCache.get(colorHex);
+      if (!mat) {
+        mat = new THREE.MeshBasicMaterial({
+          map: poolGlowTex,
+          color: colorHex,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        poolMatCache.set(colorHex, mat);
+      }
+      const pool = new THREE.Mesh(poolGeo, mat);
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.y = 0.03;
+      pool.scale.setScalar(scale);
+      parent.add(pool);
+    };
+
     // Subtle floating night-market lantern orbs framed strictly on the outer flanks
     const orbCoords: [number, number, number][] = [
-      [-6.35, 3.25, -1.15],
-      [-5.65, 4.05, -3.35],
-      [5.65, 4.05, -3.25],
-      [6.35, 3.15, -1.05],
+      [-9.05, 3.25, -1.15],
+      [-8.2, 4.05, -4.55],
+      [8.2, 4.05, -4.45],
+      [9.05, 3.15, -1.05],
     ];
     orbCoords.forEach(([ox, oy, oz], i) => {
       const orb = new THREE.Mesh(
@@ -2028,11 +2075,11 @@ export function createStageDiorama(
     });
 
     // ------------------------------------------------------------------
-    // EXHIBIT 1 (Far Left): TOGETHER MOVE LAZY — Moving Folders Plinth
+    // EXHIBIT 1 (Front Outer Left): TOGETHER MOVE LAZY — Moving Folders Plinth
     // ------------------------------------------------------------------
     const movePed = new THREE.Group();
-    movePed.position.set(-5.05, 0.02, 1.05);
-    movePed.rotation.y = 0.56;
+    movePed.position.set(-7.45, 0.02, 2.05);
+    movePed.rotation.y = 0.58;
     const mCol = new THREE.Mesh(
       new THREE.CylinderGeometry(0.86, 0.96, 0.96, 8),
       charcoalPlinthMat
@@ -2091,9 +2138,8 @@ export function createStageDiorama(
     );
     mPlaque.position.set(0, 0.48, 0.99);
     mPlaque.rotation.x = -0.14;
-    const moveLight = new THREE.PointLight('#ffca6b', 1.85, 5.8, 2);
-    moveLight.position.set(0, 2.05, 0.55);
-    movePed.add(mPlaque, moveLight);
+    addGlowPool(movePed, '#ffca6b', 1.0);
+    movePed.add(mPlaque);
     group.add(movePed);
     animatedParts.push({
       obj: movingFolder1,
@@ -2109,14 +2155,13 @@ export function createStageDiorama(
       baseY: 1.38,
       phase: 1.3,
     });
-    warmLights.push({ light: moveLight, baseIntensity: 1.85, flicker: false });
 
     // ------------------------------------------------------------------
-    // EXHIBIT 2 (Center-Left Back): 3D JOURNEY — Floating Mini-Island in Gimbal
+    // EXHIBIT 2 (Back Mid-Left): 3D JOURNEY — Floating Mini-Island in Gimbal
     // ------------------------------------------------------------------
     const islandPed = new THREE.Group();
-    islandPed.position.set(-1.2, 0.02, -2.85);
-    islandPed.rotation.y = 0.12;
+    islandPed.position.set(-5.15, 0.02, -3.05);
+    islandPed.rotation.y = 0.4;
     const pedBase = new THREE.Mesh(
       new THREE.CylinderGeometry(0.76, 0.88, 1.24, 8),
       charcoalPlinthMat
@@ -2165,8 +2210,6 @@ export function createStageDiorama(
     gimbal.rotation.x = 1.08;
     miniWorld.add(earthCone, grassTop, miniHouse, miniRoof, miniPine, gimbal);
 
-    const islandLight = new THREE.PointLight('#59d9c8', 1.95, 6.4, 2);
-    islandLight.position.set(0, 2.7, 0.45);
     const jPlaque = makeFramedPlaque(
       '3D JOURNEY',
       'THREE.JS + REACT',
@@ -2177,7 +2220,8 @@ export function createStageDiorama(
     );
     jPlaque.position.set(0, 0.56, 0.89);
     jPlaque.rotation.x = -0.14;
-    islandPed.add(pedBase, pedRim, miniWorld, islandLight, jPlaque);
+    addGlowPool(islandPed, '#59d9c8', 1.0);
+    islandPed.add(pedBase, pedRim, miniWorld, jPlaque);
     group.add(islandPed);
     animatedParts.push({
       obj: miniWorld,
@@ -2193,14 +2237,13 @@ export function createStageDiorama(
       baseY: 2.15,
       phase: 0.5,
     });
-    warmLights.push({ light: islandLight, baseIntensity: 1.95, flicker: false });
 
     // ------------------------------------------------------------------
-    // EXHIBIT 3 (Mid-Left): BISA KATERING — Warm Night Booth
+    // EXHIBIT 3 (Back Outer Left): BISA KATERING — Warm Night Booth
     // ------------------------------------------------------------------
     const kiosk = new THREE.Group();
-    kiosk.position.set(-3.65, 0.02, -1.45);
-    kiosk.rotation.y = 0.34;
+    kiosk.position.set(-7.55, 0.02, -1.35);
+    kiosk.rotation.y = 0.58;
 
     const kBase = new THREE.Mesh(
       new THREE.BoxGeometry(2.02, 0.14, 1.2),
@@ -2309,8 +2352,7 @@ export function createStageDiorama(
       glowAmberMat
     );
     kioskBulb.position.set(0, 2.22, 0.1);
-    const kioskLight = new THREE.PointLight('#ffbd59', 2.8, 7.5, 2);
-    kioskLight.position.set(0, 2.15, 0.25);
+    addGlowPool(kiosk, '#ffca6b', 1.25);
 
     kiosk.add(
       kBase,
@@ -2327,8 +2369,7 @@ export function createStageDiorama(
       bowl,
       greens,
       catPlaque,
-      kioskBulb,
-      kioskLight
+      kioskBulb
     );
     group.add(kiosk);
     animatedParts.push({
@@ -2345,14 +2386,742 @@ export function createStageDiorama(
       baseY: 1.68,
       phase: 1.6,
     });
-    warmLights.push({ light: kioskLight, baseIntensity: 2.8, flicker: false });
 
     // ------------------------------------------------------------------
-    // EXHIBIT 4 (Center-Right Back): POTI — API Route Inspector Plinth
+    // EXHIBIT 4 (Front Inner Left): FIMO — CLI Project Finder Plinth
+    // ------------------------------------------------------------------
+    const fimoPed = new THREE.Group();
+    fimoPed.position.set(-5.05, 0.02, 1.15);
+    fimoPed.rotation.y = 0.4;
+    const fCol = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.8, 0.9, 0.92, 8),
+      charcoalPlinthMat
+    );
+    fCol.position.y = 0.46;
+    const fRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.8, 0.036, 8, 28),
+      glowAmberMat
+    );
+    fRim.rotation.x = Math.PI / 2;
+    fRim.position.y = 0.92;
+
+    // Miniature oak card-catalog drawer with colorful build-system divider tabs
+    const catalogBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.66, 0.24, 0.5),
+      woodMat
+    );
+    catalogBox.position.set(-0.2, 1.05, 0.05);
+    const pullKnob = new THREE.Mesh(
+      new THREE.SphereGeometry(0.04, 10, 8),
+      brassMat
+    );
+    pullKnob.position.set(-0.2, 1.05, 0.32);
+    const tabColors = ['#e68a00', '#0f8b7c', '#d95236', '#5ca341'];
+    tabColors.forEach((color, idx) => {
+      const card = new THREE.Mesh(
+        new THREE.BoxGeometry(0.46, 0.22, 0.04),
+        makeMat('#fff4dc', 0.65, 0.02)
+      );
+      card.position.set(-0.2, 1.2 + (idx % 2) * 0.02, -0.1 + idx * 0.09);
+      const tab = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.08, 0.042),
+        makeMat(color, 0.4, 0.06)
+      );
+      tab.position.set(-0.34 + idx * 0.09, 1.33, -0.1 + idx * 0.09);
+      fimoPed.add(card, tab);
+    });
+
+    // Sleek tilted mini CLI terminal screen beside the catalog box
+    const termFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(0.44, 0.34, 0.05),
+      darkSteelMat
+    );
+    termFrame.position.set(0.32, 1.15, -0.05);
+    termFrame.rotation.y = -0.26;
+    termFrame.rotation.x = -0.2;
+    const termGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 0.04, 0.06),
+      glowTealMat
+    );
+    termGlow.position.set(0.32, 1.2, -0.02);
+    termGlow.rotation.y = -0.26;
+    termGlow.rotation.x = -0.2;
+    const termCursor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.035, 0.06),
+      glowAmberMat
+    );
+    termCursor.position.set(0.24, 1.11, 0.0);
+    termCursor.rotation.y = -0.26;
+    termCursor.rotation.x = -0.2;
+
+    // Floating brass compass beacon gently spinning above the catalog
+    const finderDiamond = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.16, 0),
+      makeMat('#ffd43b', 0.2, 0.85, '#f59e0b', 0.55)
+    );
+    finderDiamond.position.set(0, 1.66, 0.02);
+
+    const fPlaque = makeFramedPlaque(
+      'FIMO',
+      'CLI PROJECT FINDER',
+      '#f5b700',
+      1.16,
+      0.38,
+      '#f59e0b'
+    );
+    fPlaque.position.set(0, 0.46, 0.94);
+    fPlaque.rotation.x = -0.14;
+    addGlowPool(fimoPed, '#ffca6b', 0.95);
+
+    fimoPed.add(
+      fCol,
+      fRim,
+      catalogBox,
+      pullKnob,
+      termFrame,
+      termGlow,
+      termCursor,
+      finderDiamond,
+      fPlaque
+    );
+    group.add(fimoPed);
+    animatedParts.push({
+      obj: finderDiamond,
+      kind: 'spinY',
+      speed: 1.2,
+      baseY: 1.66,
+      phase: 0.3,
+    });
+    animatedParts.push({
+      obj: finderDiamond,
+      kind: 'bob',
+      speed: 1.85,
+      baseY: 1.66,
+      phase: 1.1,
+    });
+
+    // ------------------------------------------------------------------
+    // FRONT INNER LEFT: GAME TOGETHER — Cozy Multiplayer Duo Island Plinth
+    // ------------------------------------------------------------------
+    const gamePed = new THREE.Group();
+    gamePed.position.set(-2.55, 0.02, 0.5);
+    gamePed.rotation.y = 0.2;
+    const gCol = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.84, 0.94, 0.96, 8),
+      charcoalPlinthMat
+    );
+    gCol.position.y = 0.48;
+    const gRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.84, 0.036, 8, 28),
+      glowCoralMat
+    );
+    gRim.rotation.x = Math.PI / 2;
+    gRim.position.y = 0.96;
+
+    // Warm miniature meadow island board resting on the pedestal
+    const gameSlab = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.66, 0.7, 0.12, 14),
+      makeMat('#78bd5c', 0.78, 0.02)
+    );
+    gameSlab.position.y = 1.03;
+    const soilLip = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.7, 0.64, 0.06, 14),
+      makeMat('#b07246', 0.84, 0.02)
+    );
+    soilLip.position.y = 0.98;
+    const stepTileA = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.04, 0.24),
+      makeMat('#e68a00', 0.6, 0.04)
+    );
+    stepTileA.position.set(-0.2, 1.1, 0.18);
+    const stepTileB = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.04, 0.24),
+      makeMat('#fff4dc', 0.65, 0.02)
+    );
+    stepTileB.position.set(0.2, 1.1, 0.18);
+    const miniBridge = new THREE.Mesh(
+      new THREE.TorusGeometry(0.18, 0.035, 8, 16, Math.PI),
+      woodMat
+    );
+    miniBridge.position.set(0, 1.09, -0.24);
+
+    // Two joyful miniature players standing side by side
+    const makeMiniPlayer = (shirtColor: string, hatColor: string, xPos: number) => {
+      const p = new THREE.Group();
+      p.position.set(xPos, 1.11, -0.02);
+      const torso = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.085, 0.11, 0.24, 10),
+        makeMat(shirtColor, 0.55, 0.06)
+      );
+      torso.position.y = 0.12;
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.105, 12, 10),
+        makeMat('#ffdec2', 0.62, 0.02)
+      );
+      head.position.y = 0.31;
+      const cap = new THREE.Mesh(
+        new THREE.SphereGeometry(0.108, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+        makeMat(hatColor, 0.52, 0.08)
+      );
+      cap.position.y = 0.34;
+      p.add(torso, head, cap);
+      return p;
+    };
+    const playerOne = makeMiniPlayer('#0f8b7c', '#e68a00', -0.2);
+    const playerTwo = makeMiniPlayer('#d95f2e', '#5ca341', 0.2);
+
+    // Gently spinning golden star beacon hovering above the pair
+    const duoStar = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.145, 0),
+      makeMat('#ffe066', 0.18, 0.55, '#f59e0b', 0.72)
+    );
+    duoStar.position.set(0, 1.76, -0.02);
+
+    const gPlaque = makeFramedPlaque(
+      'GAME TOGETHER',
+      'MULTIPLAYER 3D',
+      '#ff9b80',
+      1.24,
+      0.38,
+      '#d95f2e'
+    );
+    gPlaque.position.set(0, 0.48, 0.97);
+    gPlaque.rotation.x = -0.14;
+    addGlowPool(gamePed, '#ff9b80', 1.0);
+
+    gamePed.add(
+      gCol,
+      gRim,
+      soilLip,
+      gameSlab,
+      stepTileA,
+      stepTileB,
+      miniBridge,
+      playerOne,
+      playerTwo,
+      duoStar,
+      gPlaque
+    );
+    group.add(gamePed);
+    animatedParts.push({
+      obj: duoStar,
+      kind: 'spinY',
+      speed: 1.25,
+      baseY: 1.76,
+      phase: 0.2,
+    });
+    animatedParts.push({
+      obj: duoStar,
+      kind: 'bob',
+      speed: 1.9,
+      baseY: 1.76,
+      phase: 0.8,
+    });
+    animatedParts.push({
+      obj: playerOne,
+      kind: 'bob',
+      speed: 2.3,
+      baseY: 1.11,
+      phase: 0.0,
+    });
+    animatedParts.push({
+      obj: playerTwo,
+      kind: 'bob',
+      speed: 2.3,
+      baseY: 1.11,
+      phase: 1.4,
+    });
+
+    // ------------------------------------------------------------------
+    // BACK INNER LEFT: CLAIMTRACE — Source-Tracing Pinboard Plinth
+    // ------------------------------------------------------------------
+    const claimPed = new THREE.Group();
+    claimPed.position.set(-2.6, 0.02, -4.15);
+    claimPed.rotation.y = 0.2;
+    const ctCol = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.84, 0.94, 1.12, 8),
+      charcoalPlinthMat
+    );
+    ctCol.position.y = 0.56;
+    const ctRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.84, 0.038, 8, 28),
+      glowCoralMat
+    );
+    ctRim.rotation.x = Math.PI / 2;
+    ctRim.position.y = 1.12;
+
+    // Upright oak-framed citation pinboard with 3 linked cream source cards
+    const pinBoardFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(1.16, 0.78, 0.08),
+      woodMat
+    );
+    pinBoardFrame.position.set(0, 1.56, -0.06);
+    const pinBoardBacking = new THREE.Mesh(
+      new THREE.BoxGeometry(1.02, 0.64, 0.04),
+      makeMat('#3f2f24', 0.9, 0.02)
+    );
+    pinBoardBacking.position.set(0, 1.56, -0.015);
+    claimPed.add(pinBoardFrame, pinBoardBacking);
+
+    const cardCoords: [number, number, string][] = [
+      [-0.28, 1.69, '#e68a00'],
+      [0.28, 1.68, '#0f8b7c'],
+      [0.0, 1.4, '#d95236'],
+    ];
+    cardCoords.forEach(([cx, cy, pinColor]) => {
+      const card = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.22, 0.025),
+        makeMat('#fff4dc', 0.68, 0.02)
+      );
+      card.position.set(cx, cy, 0.015);
+      const pin = new THREE.Mesh(
+        new THREE.SphereGeometry(0.036, 10, 8),
+        makeMat(pinColor, 0.3, 0.2, pinColor, 0.65)
+      );
+      pin.position.set(cx, cy + 0.07, 0.035);
+      claimPed.add(card, pin);
+    });
+
+    // Glowing linking threads connecting the source cards
+    const thread1 = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 0.02, 0.02),
+      glowAmberMat
+    );
+    thread1.position.set(-0.14, 1.56, 0.028);
+    thread1.rotation.z = -0.78;
+    const thread2 = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 0.02, 0.02),
+      glowCoralMat
+    );
+    thread2.position.set(0.14, 1.56, 0.028);
+    thread2.rotation.z = 0.78;
+    claimPed.add(thread1, thread2);
+
+    // Interlocked brass link rings gently bobbing above the citation board
+    const linkIcon = new THREE.Group();
+    linkIcon.position.set(0, 2.24, 0.0);
+    const linkA = new THREE.Mesh(
+      new THREE.TorusGeometry(0.14, 0.034, 10, 24),
+      brassMat
+    );
+    linkA.position.x = -0.08;
+    linkA.rotation.y = 0.45;
+    const linkB = new THREE.Mesh(
+      new THREE.TorusGeometry(0.14, 0.034, 10, 24),
+      glowCoralMat
+    );
+    linkB.position.x = 0.08;
+    linkB.rotation.x = Math.PI / 2 - 0.35;
+    linkIcon.add(linkA, linkB);
+
+    const ctPlaque = makeFramedPlaque(
+      'CLAIMTRACE',
+      'SOURCE TRACER',
+      '#ff8e72',
+      1.18,
+      0.38,
+      '#d95236'
+    );
+    ctPlaque.position.set(0, 0.56, 0.97);
+    ctPlaque.rotation.x = -0.14;
+    addGlowPool(claimPed, '#ff9b80', 1.0);
+
+    claimPed.add(ctCol, ctRim, linkIcon, ctPlaque);
+    group.add(claimPed);
+    animatedParts.push({
+      obj: linkIcon,
+      kind: 'spinY',
+      speed: 0.95,
+      baseY: 2.24,
+      phase: 0.2,
+    });
+    animatedParts.push({
+      obj: linkIcon,
+      kind: 'bob',
+      speed: 1.65,
+      baseY: 2.24,
+      phase: 0.7,
+    });
+
+    // ------------------------------------------------------------------
+    // BACK CENTER HERO: NATIONAL LIBRARY MULTIMEDIA — Reading Booth & Timer
+    // ------------------------------------------------------------------
+    const libPed = new THREE.Group();
+    libPed.position.set(0.0, 0.02, -4.55);
+    libPed.rotation.y = 0.0;
+    const lbCol = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.88, 0.98, 1.24, 8),
+      charcoalPlinthMat
+    );
+    lbCol.position.y = 0.62;
+    const lbRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.88, 0.04, 8, 28),
+      glowSageMat
+    );
+    lbRim.rotation.x = Math.PI / 2;
+    lbRim.position.y = 1.24;
+
+    // Cozy oak reading carrel / desk booth
+    const boothTop = new THREE.Mesh(
+      new THREE.BoxGeometry(1.32, 0.09, 0.8),
+      woodMat
+    );
+    boothTop.position.set(0, 1.29, 0.02);
+    const boothBack = new THREE.Mesh(
+      new THREE.BoxGeometry(1.32, 0.72, 0.07),
+      woodMat
+    );
+    boothBack.position.set(0, 1.65, -0.35);
+    const boothSideL = new THREE.Mesh(
+      new THREE.BoxGeometry(0.07, 0.56, 0.74),
+      woodMat
+    );
+    boothSideL.position.set(-0.63, 1.57, 0.0);
+    const boothSideR = boothSideL.clone();
+    boothSideR.position.x = 0.63;
+
+    // Library multimedia monitor showing 3 simple session-timer bars
+    const monStand = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.16, 0.12),
+      darkSteelMat
+    );
+    monStand.position.set(0.04, 1.42, -0.18);
+    const monBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.74, 0.48, 0.055),
+      darkSteelMat
+    );
+    monBody.position.set(0.04, 1.68, -0.16);
+    const timerBarG = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.28, 0.015),
+      makeMat('#5ca341', 0.35, 0.05, '#5ca341', 0.5)
+    );
+    timerBarG.position.set(-0.16, 1.68, -0.126);
+    const timerBarY = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.28, 0.015),
+      makeMat('#f5b700', 0.35, 0.05, '#f59e0b', 0.5)
+    );
+    timerBarY.position.set(0.04, 1.68, -0.126);
+    const timerBarR = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.28, 0.015),
+      makeMat('#d95f2e', 0.35, 0.05, '#d95f2e', 0.5)
+    );
+    timerBarR.position.set(0.24, 1.68, -0.126);
+
+    // Classic glowing banker reading lamp & miniature stack of library books
+    const lampStem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.025, 0.04, 0.26, 8),
+      brassMat
+    );
+    lampStem.position.set(-0.44, 1.46, 0.06);
+    const lampShade = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.09, 0.14),
+      glowSageMat
+    );
+    lampShade.position.set(-0.44, 1.6, 0.06);
+
+    const bookColors = ['#0f8b7c', '#d95f2e', '#f5b700'];
+    bookColors.forEach((bc, bi) => {
+      const book = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.065, 0.18),
+        makeMat(bc, 0.65, 0.04)
+      );
+      book.position.set(0.42, 1.37 + bi * 0.068, 0.16);
+      book.rotation.y = (bi - 1) * 0.14;
+      libPed.add(book);
+    });
+
+    // Floating spinning brass hourglass timer hovering cleanly above the booth
+    const hourGlass = new THREE.Group();
+    hourGlass.position.set(0, 2.5, 0.02);
+    const hgTop = new THREE.Mesh(
+      new THREE.ConeGeometry(0.13, 0.18, 10),
+      makeMat('#ffe399', 0.2, 0.35, '#f59e0b', 0.55)
+    );
+    hgTop.rotation.x = Math.PI;
+    hgTop.position.y = 0.09;
+    const hgBot = new THREE.Mesh(
+      new THREE.ConeGeometry(0.13, 0.18, 10),
+      makeMat('#ffe399', 0.2, 0.35, '#f59e0b', 0.55)
+    );
+    hgBot.position.y = -0.09;
+    const capT = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.145, 0.145, 0.035, 12),
+      brassMat
+    );
+    capT.position.y = 0.19;
+    const capB = capT.clone();
+    capB.position.y = -0.19;
+    hourGlass.add(hgTop, hgBot, capT, capB);
+
+    const lbPlaque = makeFramedPlaque(
+      'NATIONAL LIBRARY',
+      'SESSION TIMER TOOL',
+      '#b8e6a3',
+      1.36,
+      0.38,
+      '#5ca341'
+    );
+    lbPlaque.position.set(0, 0.86, 0.99);
+    lbPlaque.rotation.x = -0.14;
+    addGlowPool(libPed, '#a8e68c', 1.05);
+
+    libPed.add(
+      lbCol,
+      lbRim,
+      boothTop,
+      boothBack,
+      boothSideL,
+      boothSideR,
+      monStand,
+      monBody,
+      timerBarG,
+      timerBarY,
+      timerBarR,
+      lampStem,
+      lampShade,
+      hourGlass,
+      lbPlaque
+    );
+    group.add(libPed);
+    animatedParts.push({
+      obj: hourGlass,
+      kind: 'spinY',
+      speed: 1.15,
+      baseY: 2.5,
+      phase: 0.2,
+    });
+    animatedParts.push({
+      obj: hourGlass,
+      kind: 'bob',
+      speed: 1.75,
+      baseY: 2.5,
+      phase: 0.8,
+    });
+
+    // ------------------------------------------------------------------
+    // BACK INNER RIGHT: TACTTITA — Multi-Field Modular Board Plinth
+    // ------------------------------------------------------------------
+    const tactPed = new THREE.Group();
+    tactPed.position.set(2.6, 0.02, -4.15);
+    tactPed.rotation.y = -0.2;
+    const tcCol = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.88, 0.98, 1.22, 8),
+      charcoalPlinthMat
+    );
+    tcCol.position.y = 0.61;
+    const tcRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.88, 0.04, 8, 28),
+      glowAmberMat
+    );
+    tcRim.rotation.x = Math.PI / 2;
+    tcRim.position.y = 1.22;
+
+    // Unified dark slate & brass frame holding 4 colorful interchangeable field panels
+    const boardGroup = new THREE.Group();
+    boardGroup.position.set(0, 1.82, -0.02);
+    boardGroup.rotation.x = -0.1;
+    const boardSlate = new THREE.Mesh(
+      new THREE.BoxGeometry(1.42, 0.92, 0.08),
+      darkSteelMat
+    );
+    const barTop = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.055, 0.1), brassMat);
+    barTop.position.y = 0.47;
+    const barBot = barTop.clone();
+    barBot.position.y = -0.47;
+    const barL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.99, 0.1), brassMat);
+    barL.position.x = -0.71;
+    const barR = barL.clone();
+    barR.position.x = 0.71;
+    boardGroup.add(boardSlate, barTop, barBot, barL, barR);
+
+    const fieldDefs: [number, string, number][] = [
+      [-0.49, '#d95f2e', 0.18],
+      [-0.165, '#0f8b7c', -0.08],
+      [0.165, '#e68a00', 0.12],
+      [0.49, '#5ca341', -0.14],
+    ];
+    fieldDefs.forEach(([fx, color, tileY], fi) => {
+      const panel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.285, 0.72, 0.045),
+        makeMat(color, 0.56, 0.06)
+      );
+      panel.position.set(fx, 0, 0.04);
+      const tileA = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.16, 0.03),
+        makeMat('#fff4dc', 0.65, 0.02)
+      );
+      tileA.position.set(fx, tileY, 0.072);
+      const tileB = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 0.12, 0.03),
+        makeMat('#fff8e8', 0.62, 0.02)
+      );
+      tileB.position.set(fx, tileY > 0 ? -0.2 : 0.2, 0.072);
+      const pinDot = new THREE.Mesh(
+        new THREE.SphereGeometry(0.026, 8, 8),
+        brassMat
+      );
+      pinDot.position.set(fx, tileY + 0.06, 0.095);
+      boardGroup.add(panel, tileA, tileB, pinDot);
+      if (fi < fieldDefs.length - 1) {
+        const divider = new THREE.Mesh(
+          new THREE.BoxGeometry(0.024, 0.86, 0.085),
+          brassMat
+        );
+        divider.position.set(fx + 0.162, 0, 0.038);
+        boardGroup.add(divider);
+      }
+    });
+
+    // Gently spinning floating multi-field cube cluster above the board
+    const swapOrb = new THREE.Group();
+    swapOrb.position.set(0, 2.52, 0.02);
+    const cubeA = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.14, 0.14),
+      makeMat('#d95f2e', 0.35, 0.12, '#e85d3f', 0.3)
+    );
+    cubeA.position.set(-0.1, 0, 0);
+    const cubeB = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.14, 0.14),
+      makeMat('#0f8b7c', 0.35, 0.12, '#20c997', 0.3)
+    );
+    cubeB.position.set(0.1, 0.06, 0);
+    swapOrb.add(cubeA, cubeB);
+
+    const tcPlaque = makeFramedPlaque(
+      'TACTTITA',
+      'MULTI-FIELD BOARD',
+      '#ffd43b',
+      1.26,
+      0.38,
+      '#f59e0b'
+    );
+    tcPlaque.position.set(0, 0.82, 0.99);
+    tcPlaque.rotation.x = -0.14;
+    addGlowPool(tactPed, '#ffca6b', 1.05);
+
+    tactPed.add(tcCol, tcRim, boardGroup, swapOrb, tcPlaque);
+    group.add(tactPed);
+    animatedParts.push({
+      obj: swapOrb,
+      kind: 'spinY',
+      speed: 1.05,
+      baseY: 2.52,
+      phase: 0.3,
+    });
+    animatedParts.push({
+      obj: swapOrb,
+      kind: 'bob',
+      speed: 1.75,
+      baseY: 2.52,
+      phase: 0.9,
+    });
+
+    // ------------------------------------------------------------------
+    // BACK CENTER-RIGHT: TSGOAST — Abstract Syntax Tree Sculpture Plinth
+    // ------------------------------------------------------------------
+    const astPed = new THREE.Group();
+    astPed.position.set(5.15, 0.02, -3.05);
+    astPed.rotation.y = -0.4;
+    const aCol = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.84, 0.94, 1.12, 8),
+      charcoalPlinthMat
+    );
+    aCol.position.y = 0.56;
+    const aRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.84, 0.038, 8, 28),
+      glowSageMat
+    );
+    aRim.rotation.x = Math.PI / 2;
+    aRim.position.y = 1.12;
+
+    // Sculptural branching AST node tree built from brass rods & geometric nodes
+    const astTree = new THREE.Group();
+    astTree.position.set(0, 1.15, 0);
+    const astStem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.025, 0.03, 0.92, 8),
+      brassMat
+    );
+    astStem.position.y = 0.46;
+    const rootNode = new THREE.Mesh(
+      new THREE.SphereGeometry(0.13, 14, 12),
+      makeMat('#e68a00', 0.35, 0.25, '#f59e0b', 0.3)
+    );
+    rootNode.position.set(0, 0.92, 0);
+
+    const branchL = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.018, 0.48, 8),
+      brassMat
+    );
+    branchL.position.set(-0.2, 0.72, 0);
+    branchL.rotation.z = -0.78;
+    const branchR = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.018, 0.48, 8),
+      brassMat
+    );
+    branchR.position.set(0.2, 0.72, 0);
+    branchR.rotation.z = 0.78;
+
+    const midL = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.18, 0.18),
+      makeMat('#fff4dc', 0.5, 0.08)
+    );
+    midL.position.set(-0.36, 0.55, 0);
+    const midR = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.13, 0),
+      makeMat('#0f8b7c', 0.35, 0.22, '#20c997', 0.3)
+    );
+    midR.position.set(0.36, 0.55, 0);
+
+    const leafSpecs: [number, number, string][] = [
+      [-0.5, 0.26, '#0f8b7c'],
+      [-0.22, 0.26, '#5ca341'],
+      [0.22, 0.26, '#e68a00'],
+      [0.5, 0.26, '#fff4dc'],
+    ];
+    leafSpecs.forEach(([lx, ly, color]) => {
+      const twig = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.014, 0.014, 0.3, 6),
+        brassMat
+      );
+      twig.position.set((lx + (lx < 0 ? -0.36 : 0.36)) / 2, 0.41, 0);
+      twig.rotation.z = lx < -0.36 || (lx > 0 && lx < 0.36) ? -0.45 : 0.45;
+      const leaf = new THREE.Mesh(
+        new THREE.SphereGeometry(0.085, 10, 8),
+        makeMat(color, 0.42, 0.1)
+      );
+      leaf.position.set(lx, ly, 0);
+      astTree.add(twig, leaf);
+    });
+    astTree.add(astStem, rootNode, branchL, branchR, midL, midR);
+
+    const aPlaque = makeFramedPlaque(
+      'TSGOAST',
+      'AST LIBRARY',
+      '#b8e6a3',
+      1.12,
+      0.38,
+      '#5ca341'
+    );
+    aPlaque.position.set(0, 0.56, 0.97);
+    aPlaque.rotation.x = -0.14;
+    addGlowPool(astPed, '#a8e68c', 1.0);
+
+    astPed.add(aCol, aRim, astTree, aPlaque);
+    group.add(astPed);
+    animatedParts.push({
+      obj: astTree,
+      kind: 'spinY',
+      speed: 0.72,
+      baseY: 1.15,
+      phase: 0.4,
+    });
+
+    // ------------------------------------------------------------------
+    // EXHIBIT 6 (Back Mid-Right): POTI — API Route Inspector Plinth
     // ------------------------------------------------------------------
     const potiPed = new THREE.Group();
-    potiPed.position.set(1.35, 0.02, -2.8);
-    potiPed.rotation.y = -0.14;
+    potiPed.position.set(7.55, 0.02, -1.35);
+    potiPed.rotation.y = -0.58;
     const pCol = new THREE.Mesh(
       new THREE.CylinderGeometry(0.8, 0.9, 1.06, 8),
       charcoalPlinthMat
@@ -2424,10 +3193,9 @@ export function createStageDiorama(
     );
     pPlaque.position.set(0, 0.52, 0.94);
     pPlaque.rotation.x = -0.14;
-    const potiLight = new THREE.PointLight('#a8e68c', 1.85, 5.8, 2);
-    potiLight.position.set(0, 2.2, 0.5);
+    addGlowPool(potiPed, '#a8e68c', 0.95);
 
-    potiPed.add(pCol, pRim, routeBoard, loupe, pPlaque, potiLight);
+    potiPed.add(pCol, pRim, routeBoard, loupe, pPlaque);
     group.add(potiPed);
     animatedParts.push({
       obj: loupe,
@@ -2443,14 +3211,176 @@ export function createStageDiorama(
       baseY: 1.66,
       phase: 0,
     });
-    warmLights.push({ light: potiLight, baseIntensity: 1.85, flicker: false });
 
     // ------------------------------------------------------------------
-    // EXHIBIT 5 (Mid-Right): MUDAH TITIP — Neighborhood Shop Parcel Plinth
+    // FRONT CENTER: SAMBUNG — Two Connected Cities & Transit Viaduct Plinth
+    // ------------------------------------------------------------------
+    const sambungPed = new THREE.Group();
+    sambungPed.position.set(0.0, 0.02, 0.25);
+    const sbCol = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.92, 1.0, 0.96, 12),
+      charcoalPlinthMat
+    );
+    sbCol.position.y = 0.48;
+    const sbRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.92, 0.036, 8, 32),
+      glowTealMat
+    );
+    sbRim.rotation.x = Math.PI / 2;
+    sbRim.position.y = 0.96;
+
+    // Green province terrain base with a gentle turquoise river running between the two cities
+    const sbSoil = new THREE.Mesh(
+      new THREE.BoxGeometry(1.56, 0.07, 0.88),
+      makeMat('#a36c46', 0.84, 0.02)
+    );
+    sbSoil.position.y = 0.99;
+    const sbLawn = new THREE.Mesh(
+      new THREE.BoxGeometry(1.52, 0.07, 0.84),
+      makeMat('#6eb558', 0.78, 0.02)
+    );
+    sbLawn.position.y = 1.05;
+    const sbRiver = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.025, 0.85),
+      makeMat('#36b8c9', 0.24, 0.25, '#199db0', 0.25)
+    );
+    sbRiver.position.set(0, 1.08, 0);
+
+    // Helper to build a miniature Indonesian city cluster with warm terracotta roofs
+    const buildMiniCity = (cx: number, accentHex: string) => {
+      const cGroup = new THREE.Group();
+      cGroup.position.set(cx, 1.08, 0);
+      const blocks: Array<[number, number, number, number, number, string]> = [
+        [-0.14, 0.14, -0.16, 0.22, 0.22, '#fff1d6'],
+        [0.12, 0.2, -0.1, 0.2, 0.28, '#f7e5c3'],
+        [-0.08, 0.11, 0.18, 0.18, 0.18, accentHex],
+        [0.16, 0.1, 0.2, 0.16, 0.16, '#fff4dc'],
+      ];
+      for (const [bx, bh, bz, bw, bd, colHex] of blocks) {
+        const bldg = new THREE.Mesh(
+          new THREE.BoxGeometry(bw, bh, bd),
+          makeMat(colHex, 0.62, 0.04)
+        );
+        bldg.position.set(bx, bh / 2, bz);
+        const roof = new THREE.Mesh(
+          new THREE.ConeGeometry(Math.max(bw, bd) * 0.78, 0.12, 4),
+          makeMat('#cf593a', 0.68, 0.04)
+        );
+        roof.rotation.y = Math.PI / 4;
+        roof.position.set(bx, bh + 0.055, bz);
+        cGroup.add(bldg, roof);
+      }
+      // Small glowing station canopy facing the elevated line
+      const station = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.05, 0.14),
+        makeMat('#159c8b', 0.4, 0.18)
+      );
+      station.position.set(0, 0.22, 0.02);
+      const stGlow = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.025, 0.06),
+        glowAmberMat
+      );
+      stGlow.position.set(0, 0.185, 0.02);
+      cGroup.add(station, stGlow);
+      return cGroup;
+    };
+    const sbCityA = buildMiniCity(-0.48, '#f7dcc0');
+    const sbCityB = buildMiniCity(0.48, '#cfeae3');
+
+    // Tiny green trees dotted along the park banks
+    for (const [tx, tz] of [
+      [-0.22, -0.32],
+      [0.22, -0.32],
+      [-0.24, 0.3],
+      [0.24, 0.3],
+    ]) {
+      const canopy = new THREE.Mesh(
+        new THREE.SphereGeometry(0.065, 8, 8),
+        makeMat('#3c8a45', 0.8, 0.02)
+      );
+      canopy.position.set(tx, 1.15, tz);
+      sambungPed.add(canopy);
+    }
+
+    // Elevated public transit viaduct linking City A and City B
+    const sbViaduct = new THREE.Mesh(
+      new THREE.BoxGeometry(1.36, 0.055, 0.16),
+      makeMat('#ebe4d6', 0.55, 0.08)
+    );
+    sbViaduct.position.set(0, 1.48, 0.02);
+    const sbTrackGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(1.32, 0.018, 0.06),
+      glowTealMat
+    );
+    sbTrackGlow.position.set(0, 1.515, 0.02);
+    for (const px of [-0.48, 0.0, 0.48]) {
+      const pier = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.045, 0.055, 0.4, 8),
+        makeMat('#d8cfc0', 0.65, 0.06)
+      );
+      pier.position.set(px, 1.28, 0.02);
+      sambungPed.add(pier);
+    }
+
+    // Miniature sleek commuter train shuttling gently between the two cities
+    const sbTrain = new THREE.Group();
+    sbTrain.position.set(0, 1.57, 0.02);
+    const sbCarBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.38, 0.11, 0.11),
+      makeMat('#fff6e5', 0.35, 0.12)
+    );
+    const sbCarStripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.39, 0.04, 0.12),
+      makeMat('#0f8b7c', 0.35, 0.15)
+    );
+    sbCarStripe.position.y = -0.015;
+    const sbCarWindow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.3, 0.036, 0.122),
+      glowAmberMat
+    );
+    sbCarWindow.position.y = 0.025;
+    sbTrain.add(sbCarBody, sbCarStripe, sbCarWindow);
+
+    const sbPlaque = makeFramedPlaque(
+      'SAMBUNG',
+      'PUBLIC TRANSIT GAME',
+      '#38d9a9',
+      1.26,
+      0.38,
+      '#20c997'
+    );
+    sbPlaque.position.set(0, 0.48, 1.04);
+    sbPlaque.rotation.x = -0.14;
+    addGlowPool(sambungPed, '#59d9c8', 1.15);
+
+    sambungPed.add(
+      sbCol,
+      sbRim,
+      sbSoil,
+      sbLawn,
+      sbRiver,
+      sbCityA,
+      sbCityB,
+      sbViaduct,
+      sbTrackGlow,
+      sbTrain,
+      sbPlaque
+    );
+    group.add(sambungPed);
+    animatedParts.push({
+      obj: sbTrain,
+      kind: 'shuttle',
+      speed: 0.72,
+      baseY: 1.57,
+      phase: 0.4,
+    });
+
+    // ------------------------------------------------------------------
+    // EXHIBIT 7 (Front Inner Right): MUDAH TITIP — Neighborhood Shop Parcel Plinth
     // ------------------------------------------------------------------
     const titipPed = new THREE.Group();
-    titipPed.position.set(3.65, 0.02, -1.35);
-    titipPed.rotation.y = -0.34;
+    titipPed.position.set(2.55, 0.02, 0.5);
+    titipPed.rotation.y = -0.2;
     const tCol = new THREE.Mesh(
       new THREE.CylinderGeometry(0.84, 0.94, 0.98, 8),
       charcoalPlinthMat
@@ -2543,8 +3473,7 @@ export function createStageDiorama(
     );
     tPlaque.position.set(0, 0.49, 0.97);
     tPlaque.rotation.x = -0.14;
-    const titipLight = new THREE.PointLight('#ffa78a', 1.85, 5.8, 2);
-    titipLight.position.set(0, 2.1, 0.55);
+    addGlowPool(titipPed, '#ff9b80', 1.0);
 
     titipPed.add(
       tCol,
@@ -2559,8 +3488,7 @@ export function createStageDiorama(
       shopBell,
       bellPin,
       floatingTag,
-      tPlaque,
-      titipLight
+      tPlaque
     );
     group.add(titipPed);
     animatedParts.push({
@@ -2577,14 +3505,108 @@ export function createStageDiorama(
       baseY: 1.72,
       phase: 0,
     });
-    warmLights.push({ light: titipLight, baseIntensity: 1.85, flicker: false });
 
     // ------------------------------------------------------------------
-    // EXHIBIT 6 (Far Right): LARA TICKET — Illuminated Mini Coach Bus Plinth
+    // EXHIBIT 8 (Back Outer Right): TASK CLEARER — Borrowed Laptop Cleanup Plinth
+    // ------------------------------------------------------------------
+    const clearPed = new THREE.Group();
+    clearPed.position.set(5.05, 0.02, 1.15);
+    clearPed.rotation.y = -0.4;
+    const cCol = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.84, 0.94, 1.0, 8),
+      charcoalPlinthMat
+    );
+    cCol.position.y = 0.5;
+    const cRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.84, 0.036, 8, 28),
+      glowTealMat
+    );
+    cRim.rotation.x = Math.PI / 2;
+    cRim.position.y = 1.0;
+
+    // Spotless miniature open matte-silver laptop
+    const lapBase = new THREE.Mesh(
+      new THREE.BoxGeometry(0.86, 0.055, 0.62),
+      makeMat('#d8dee6', 0.35, 0.65)
+    );
+    lapBase.position.set(-0.08, 1.05, 0.06);
+    const lapLid = new THREE.Mesh(
+      new THREE.BoxGeometry(0.86, 0.56, 0.045),
+      makeMat('#cfd7e0', 0.35, 0.65)
+    );
+    lapLid.position.set(-0.08, 1.32, -0.24);
+    lapLid.rotation.x = -0.22;
+    const lapScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.74, 0.44),
+      makeMat('#e8fff9', 0.18, 0.05, '#20c997', 0.55)
+    );
+    lapScreen.position.set(-0.08, 1.32, -0.212);
+    lapScreen.rotation.x = -0.22;
+
+    // Tiny brass padlock beside laptop symbolizing clean sign-out
+    const lockBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.18, 0.1),
+      brassMat
+    );
+    lockBody.position.set(0.46, 1.12, 0.16);
+    const lockShackle = new THREE.Mesh(
+      new THREE.TorusGeometry(0.068, 0.02, 8, 16, Math.PI),
+      brassMat
+    );
+    lockShackle.position.set(0.46, 1.22, 0.16);
+
+    // Floating crisp sparkle octahedron representing a freshly wiped computer
+    const cleanSpark = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.15, 0),
+      makeMat('#a3ffe8', 0.16, 0.25, '#20c997', 0.85)
+    );
+    cleanSpark.position.set(0.02, 1.84, -0.02);
+
+    const cPlaque = makeFramedPlaque(
+      'TASK CLEARER',
+      'CLEANUP TOOL',
+      '#7bf5db',
+      1.18,
+      0.38,
+      '#19b39d'
+    );
+    cPlaque.position.set(0, 0.5, 0.97);
+    cPlaque.rotation.x = -0.14;
+    addGlowPool(clearPed, '#59d9c8', 1.0);
+
+    clearPed.add(
+      cCol,
+      cRim,
+      lapBase,
+      lapLid,
+      lapScreen,
+      lockBody,
+      lockShackle,
+      cleanSpark,
+      cPlaque
+    );
+    group.add(clearPed);
+    animatedParts.push({
+      obj: cleanSpark,
+      kind: 'spinY',
+      speed: 1.3,
+      baseY: 1.84,
+      phase: 0.4,
+    });
+    animatedParts.push({
+      obj: cleanSpark,
+      kind: 'bob',
+      speed: 1.8,
+      baseY: 1.84,
+      phase: 1.2,
+    });
+
+    // ------------------------------------------------------------------
+    // EXHIBIT 9 (Front Outer Right): LARA TICKET — Illuminated Mini Coach Bus Plinth
     // ------------------------------------------------------------------
     const busPed = new THREE.Group();
-    busPed.position.set(5.05, 0.02, 1.05);
-    busPed.rotation.y = -0.56;
+    busPed.position.set(7.45, 0.02, 2.05);
+    busPed.rotation.y = -0.58;
     const bCol = new THREE.Mesh(
       new THREE.CylinderGeometry(0.86, 0.96, 0.96, 8),
       charcoalPlinthMat
@@ -2663,10 +3685,9 @@ export function createStageDiorama(
     );
     lPlaque.position.set(0, 0.48, 0.99);
     lPlaque.rotation.x = -0.14;
-    const busLight = new THREE.PointLight('#6be6d2', 1.85, 5.8, 2);
-    busLight.position.set(0.2, 2.05, 0.55);
+    addGlowPool(busPed, '#59d9c8', 1.05);
 
-    busPed.add(bCol, bRim, bus, lPlaque, busLight);
+    busPed.add(bCol, bRim, bus, lPlaque);
     group.add(busPed);
     animatedParts.push({
       obj: bus,
@@ -2675,14 +3696,267 @@ export function createStageDiorama(
       baseY: 1.0,
       phase: 0.8,
     });
-    warmLights.push({ light: busLight, baseIntensity: 1.85, flicker: false });
 
     // Balanced side accent plants tucked cleanly outside the colonnade ends
     const pLeft = createPottedPlant(0.85);
-    pLeft.position.set(-6.15, 0.02, -1.85);
+    pLeft.position.set(-8.95, 0.02, -2.55);
     const pRight = createPottedPlant(0.85);
-    pRight.position.set(6.15, 0.02, -1.85);
+    pRight.position.set(8.95, 0.02, -2.55);
     group.add(pLeft, pRight);
+  } else {
+    // Stage 8: Sunrise Lantern Terrace — Warm Thank-You, Conclusion & Open Invitation
+    buildPedestal(group, '#8bb568', '#d9c5a0', '#b89f78', undefined, 4.9);
+
+    // Curved warm stone terrace path leading toward the tea pavilion
+    const stoneMat = makeMat('#efe5d0', 0.82, 0.04);
+    for (let i = 0; i < 6; i++) {
+      const t = i / 5;
+      const step = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.46 - t * 0.06, 0.5 - t * 0.06, 0.06, 12),
+        stoneMat
+      );
+      step.position.set(-0.55 + t * 1.45, 0.04, 1.55 - t * 1.9);
+      group.add(step);
+    }
+
+    // Cozy open wooden Sunrise Tea Pavilion (back-right)
+    const pavilion = new THREE.Group();
+    pavilion.position.set(1.35, 0.04, -0.7);
+    const deck = new THREE.Mesh(
+      new THREE.BoxGeometry(2.65, 0.14, 2.2),
+      makeMat('#a36e43', 0.78, 0.05)
+    );
+    deck.position.y = 0.07;
+    const deckTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(2.78, 0.06, 2.34),
+      makeMat('#e8dcc4', 0.8, 0.02)
+    );
+    deckTrim.position.y = 0.03;
+    pavilion.add(deck, deckTrim);
+
+    const postGeo = new THREE.CylinderGeometry(0.065, 0.075, 1.95, 10);
+    for (const [px, pz] of [
+      [-1.08, -0.88],
+      [1.08, -0.88],
+      [-1.08, 0.88],
+      [1.08, 0.88],
+    ]) {
+      const post = new THREE.Mesh(postGeo, woodMat);
+      post.position.set(px, 1.08, pz);
+      pavilion.add(post);
+    }
+
+    // Gently pitched terracotta roof + satin brass finial
+    const roofBase = new THREE.Mesh(
+      new THREE.ConeGeometry(2.22, 0.78, 4),
+      makeMat('#d26241', 0.68, 0.05)
+    );
+    roofBase.rotation.y = Math.PI / 4;
+    roofBase.scale.set(1.12, 1, 0.94);
+    roofBase.position.y = 2.42;
+    const roofTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(2.75, 0.12, 2.32),
+      woodMat
+    );
+    roofTrim.position.y = 2.06;
+    const finial = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 12, 10),
+      brassMat
+    );
+    finial.position.y = 2.86;
+    pavilion.add(roofBase, roofTrim, finial);
+
+    // Suspended warm golden paper lantern under the pavilion roof
+    const lanternMat = makeMat('#fff2c2', 0.25, 0.05, '#ffb703', 1.15);
+    const lanternCord = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.015, 0.015, 0.34, 6),
+      brassMat
+    );
+    lanternCord.position.set(0, 1.92, 0);
+    const mainLantern = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 14, 12),
+      lanternMat
+    );
+    mainLantern.scale.y = 1.18;
+    mainLantern.position.set(0, 1.62, 0);
+    const lanternCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.11, 0.05, 10),
+      woodMat
+    );
+    lanternCap.position.set(0, 1.86, 0);
+    pavilion.add(lanternCord, mainLantern, lanternCap);
+
+    // Low wooden tea table with two welcoming ceramic cups
+    const teaTable = new THREE.Mesh(
+      new THREE.BoxGeometry(0.95, 0.07, 0.62),
+      woodMat
+    );
+    teaTable.position.set(0, 0.44, 0.04);
+    const tLegGeo = new THREE.BoxGeometry(0.07, 0.3, 0.07);
+    for (const [lx, lz] of [
+      [-0.38, -0.22],
+      [0.38, -0.22],
+      [-0.38, 0.22],
+      [0.38, 0.22],
+    ]) {
+      const leg = new THREE.Mesh(tLegGeo, woodMat);
+      leg.position.set(lx, 0.29, 0.04 + lz);
+      pavilion.add(leg);
+    }
+    const cupMatA = makeMat('#fff8eb', 0.35, 0.08);
+    const cupMatB = makeMat('#2a9d8f', 0.38, 0.08);
+    const cupA = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.065, 0.05, 0.1, 10),
+      cupMatA
+    );
+    cupA.position.set(-0.2, 0.525, 0.04);
+    const cupB = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.065, 0.05, 0.1, 10),
+      cupMatB
+    );
+    cupB.position.set(0.2, 0.525, 0.08);
+    const teapot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.1, 12, 10),
+      makeMat('#e68a00', 0.38, 0.12)
+    );
+    teapot.scale.y = 0.85;
+    teapot.position.set(0, 0.55, -0.06);
+    pavilion.add(teaTable, cupA, cupB, teapot);
+    group.add(pavilion);
+
+    animatedParts.push({
+      obj: mainLantern,
+      kind: 'bob',
+      speed: 1.4,
+      baseY: 1.62,
+      phase: 0.2,
+    });
+
+    // Warm stone wishing bench overlooking the horizon
+    const bench = new THREE.Group();
+    bench.position.set(-0.25, 0.04, -1.65);
+    bench.rotation.y = 0.22;
+    const seat = new THREE.Mesh(
+      new THREE.BoxGeometry(1.45, 0.12, 0.48),
+      makeMat('#efe3cc', 0.78, 0.04)
+    );
+    seat.position.y = 0.44;
+    const legA = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.42, 0.4),
+      makeMat('#c8b698', 0.82, 0.03)
+    );
+    legA.position.set(-0.5, 0.21, 0);
+    const legB = legA.clone();
+    legB.position.x = 0.5;
+    bench.add(seat, legA, legB);
+    group.add(bench);
+
+    // Open guestbook / invitation lectern (front-right)
+    const lectern = new THREE.Group();
+    lectern.position.set(1.9, 0.04, 1.4);
+    lectern.rotation.y = -0.38;
+    const lBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.3, 0.1, 12),
+      brassMat
+    );
+    lBase.position.y = 0.05;
+    const lStem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.07, 0.82, 10),
+      woodMat
+    );
+    lStem.position.y = 0.48;
+    const lDesk = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68, 0.06, 0.46),
+      woodMat
+    );
+    lDesk.position.set(0, 0.92, 0.02);
+    lDesk.rotation.x = 0.42;
+    const bookLeft = new THREE.Mesh(
+      new THREE.BoxGeometry(0.26, 0.04, 0.34),
+      makeMat('#fffbf2', 0.72, 0.02)
+    );
+    bookLeft.position.set(-0.14, 0.96, 0.02);
+    bookLeft.rotation.x = 0.42;
+    const bookRight = bookLeft.clone();
+    bookRight.position.x = 0.14;
+    const inviteGlow = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08, 10, 8),
+      makeMat('#fff2c2', 0.2, 0.05, '#e68a00', 1.1)
+    );
+    inviteGlow.position.set(0, 1.18, 0);
+    lectern.add(lBase, lStem, lDesk, bookLeft, bookRight, inviteGlow);
+    group.add(lectern);
+    animatedParts.push({
+      obj: inviteGlow,
+      kind: 'bob',
+      speed: 2.0,
+      baseY: 1.18,
+      phase: 1.1,
+    });
+
+    // Warm wishing lanterns rising gently around the terrace
+    const lanternPositions: Array<[number, number, number, number]> = [
+      [-1.7, 1.45, -1.9, 0.0],
+      [0.2, 1.65, -2.55, 0.45],
+      [2.85, 1.35, -1.85, 0.8],
+      [-2.35, 1.55, 0.35, 0.25],
+    ];
+    for (const [lx, ly, lz, phase] of lanternPositions) {
+      const floatL = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.08, 0.2, 10),
+        makeMat('#ffe8a3', 0.3, 0.05, '#f59e0b', 0.95)
+      );
+      floatL.position.set(lx, ly, lz);
+      group.add(floatL);
+      animatedParts.push({
+        obj: floatL,
+        kind: 'rise',
+        speed: 0.14,
+        baseY: ly,
+        phase,
+      });
+    }
+
+    // Lush framing trees & warm potted plants
+    const buildSimpleTree = (tx: number, tz: number, s: number, foliageHex: string) => {
+      const tree = new THREE.Group();
+      tree.position.set(tx, 0.04, tz);
+      tree.scale.setScalar(s);
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.16, 1.05, 8),
+        woodMat
+      );
+      trunk.position.y = 0.52;
+      const crownMat = makeMat(foliageHex, 0.82, 0.02);
+      const crownMain = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10), crownMat);
+      crownMain.position.y = 1.35;
+      const crownSide = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), crownMat);
+      crownSide.position.set(0.36, 1.18, 0.14);
+      const crownTop = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), crownMat);
+      crownTop.position.set(-0.28, 1.68, -0.1);
+      tree.add(trunk, crownMain, crownSide, crownTop);
+      return tree;
+    };
+    const treeL = buildSimpleTree(-2.75, -1.15, 0.92, '#4f9a4b');
+    const treeR = buildSimpleTree(3.25, -0.55, 0.86, '#5ea64e');
+    const plantA = createPottedPlant(0.75);
+    plantA.position.set(-1.35, 0.04, -1.55);
+    const plantB = createPottedPlant(0.78);
+    plantB.position.set(0.55, 0.04, 1.65);
+    group.add(treeL, treeR, plantA, plantB);
+
+    // Friendly farewell signpost
+    const farewellSign = createMilestoneSign(
+      'THANK YOU',
+      'KEEP LEARNING',
+      '#fff5dc',
+      '#2a1f18',
+      '#e68a00',
+      1.3
+    );
+    farewellSign.position.set(-2.5, 0.02, 1.85);
+    farewellSign.rotation.y = 0.34;
+    group.add(farewellSign);
   }
 
   setShadow(group, true, true);

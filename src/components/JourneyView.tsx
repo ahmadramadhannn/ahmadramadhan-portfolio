@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -7,10 +7,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Hand,
+  Map,
   RotateCcw,
   Sparkles,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {
   JOURNEY_CHAPTERS,
@@ -24,13 +26,24 @@ import {
 import { sound } from '../utils/audio';
 
 interface JourneyViewProps {
+  initialStage?: number;
   onBackHome: () => void;
   onOpenPortfolio: () => void;
+  onStageHashChange?: (stage: number) => void;
 }
 
 const STORAGE_STAGE = 'ahmad_journey_stage_v3';
+const STORAGE_DISCOVERED = 'ahmad_journey_discovered_v1';
 
-function readInitialStage(): number {
+function readInitialStage(propStage?: number): number {
+  if (
+    propStage &&
+    Number.isFinite(propStage) &&
+    propStage >= 1 &&
+    propStage <= JOURNEY_CHAPTERS.length
+  ) {
+    return propStage;
+  }
   try {
     const raw = window.localStorage.getItem(STORAGE_STAGE);
     const num = raw ? Number(raw) : 1;
@@ -42,13 +55,39 @@ function readInitialStage(): number {
   }
 }
 
-export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
+function readSavedDiscovered(): string[] {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_DISCOVERED);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDiscovered(ids: Set<string>) {
+  try {
+    window.localStorage.setItem(STORAGE_DISCOVERED, JSON.stringify(Array.from(ids)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function JourneyView({
+  initialStage,
+  onBackHome,
+  onOpenPortfolio,
+  onStageHashChange,
+}: JourneyViewProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<JourneyEngine | null>(null);
   const bubbleTimerRef = useRef<number>(0);
 
   const [currentStage, setCurrentStage] = useState<JourneyChapter>(() => {
-    const idx = readInitialStage() - 1;
+    const idx = readInitialStage(initialStage) - 1;
     return JOURNEY_CHAPTERS[idx] ?? JOURNEY_CHAPTERS[0];
   });
   const [speechText, setSpeechText] = useState<string>('');
@@ -58,13 +97,33 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
   const justOpenedSpotRef = useRef(false);
   const [hotspots, setHotspots] = useState<HotspotScreenPos[]>([]);
   const [discoveredIds, setDiscoveredIds] = useState<string[]>([]);
+  const [allDiscoveredIds, setAllDiscoveredIds] = useState<Set<string>>(
+    () => new Set(readSavedDiscovered())
+  );
+  const [chaptersOpen, setChaptersOpen] = useState(false);
   const [bubblePos, setBubblePos] = useState<{ x: number; y: number; visible: boolean }>({
     x: 0,
     y: 0,
     visible: false,
   });
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(() => sound.isMuted());
   const [contextLost, setContextLost] = useState(false);
+  const initialMountRef = useRef(true);
+
+  const totalSpots = useMemo(
+    () => JOURNEY_CHAPTERS.reduce((sum, ch) => sum + ch.storySpots.length, 0),
+    []
+  );
+
+  const totalDiscoveredCount = useMemo(() => {
+    let count = 0;
+    for (const ch of JOURNEY_CHAPTERS) {
+      for (const spot of ch.storySpots) {
+        if (allDiscoveredIds.has(spot.id)) count += 1;
+      }
+    }
+    return count;
+  }, [allDiscoveredIds]);
 
   const showGreeting = (text: string, duration = 5000) => {
     window.clearTimeout(bubbleTimerRef.current);
@@ -81,54 +140,72 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
     const container = mountRef.current;
     if (!container) return;
 
-    const engine = new JourneyEngine(container, currentStage.index, {
-      onStageChange: (chapter, greeting, found) => {
-        setCurrentStage(chapter);
-        setDiscoveredIds(found);
-        try {
-          window.localStorage.setItem(STORAGE_STAGE, String(chapter.index));
-        } catch {
-          // ignore storage errors
-        }
-        sound.playStageChange();
-        showGreeting(greeting, 4600);
+    const savedIds = readSavedDiscovered();
+
+    const engine = new JourneyEngine(
+      container,
+      currentStage.index,
+      {
+        onStageChange: (chapter, greeting, found) => {
+          setCurrentStage(chapter);
+          setDiscoveredIds(found);
+          onStageHashChange?.(chapter.index);
+          try {
+            window.localStorage.setItem(STORAGE_STAGE, String(chapter.index));
+          } catch {
+            // ignore storage errors
+          }
+          if (initialMountRef.current) {
+            initialMountRef.current = false;
+          } else {
+            sound.playStageChange();
+          }
+          showGreeting(greeting, 4600);
+        },
+        onSpotDiscover: (spot, found, justCompletedStage) => {
+          window.clearTimeout(bubbleTimerRef.current);
+          justOpenedSpotRef.current = true;
+          setDiscoveredIds(found);
+          setAllDiscoveredIds((prev) => {
+            const next = new Set(prev);
+            next.add(spot.id);
+            saveDiscovered(next);
+            return next;
+          });
+          setActiveSpot(spot);
+          setBeatIndex(0);
+          setSpeechText(spot.beats[0] ?? '');
+          setSpeechVisible(true);
+          if (justCompletedStage) {
+            sound.playCelebration();
+          } else {
+            sound.playSpark(found.length);
+          }
+        },
+        onHotspotsPos: (spots) => {
+          setHotspots(spots);
+        },
+        onSpeech: (text) => {
+          if (justOpenedSpotRef.current) {
+            justOpenedSpotRef.current = false;
+            return;
+          }
+          showGreeting(text, 5200);
+        },
+        onHeadScreenPos: (x, y, visible) => {
+          setBubblePos({ x, y, visible });
+        },
+        onWave: () => {
+          sound.playWave();
+        },
+        onJump: () => {
+          sound.playJump();
+        },
+        onWebGLContextLost: () => setContextLost(true),
+        onWebGLContextRestored: () => setContextLost(false),
       },
-      onSpotDiscover: (spot, found, justCompletedStage) => {
-        window.clearTimeout(bubbleTimerRef.current);
-        justOpenedSpotRef.current = true;
-        setDiscoveredIds(found);
-        setActiveSpot(spot);
-        setBeatIndex(0);
-        setSpeechText(spot.beats[0] ?? '');
-        setSpeechVisible(true);
-        if (justCompletedStage) {
-          sound.playCelebration();
-        } else {
-          sound.playSpark(found.length);
-        }
-      },
-      onHotspotsPos: (spots) => {
-        setHotspots(spots);
-      },
-      onSpeech: (text) => {
-        if (justOpenedSpotRef.current) {
-          justOpenedSpotRef.current = false;
-          return;
-        }
-        showGreeting(text, 5200);
-      },
-      onHeadScreenPos: (x, y, visible) => {
-        setBubblePos({ x, y, visible });
-      },
-      onWave: () => {
-        sound.playWave();
-      },
-      onJump: () => {
-        sound.playJump();
-      },
-      onWebGLContextLost: () => setContextLost(true),
-      onWebGLContextRestored: () => setContextLost(false),
-    });
+      savedIds
+    );
 
     engineRef.current = engine;
 
@@ -139,6 +216,14 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!initialStage || initialMountRef.current) return;
+    if (initialStage !== currentStage.index) {
+      engineRef.current?.goToStage(initialStage);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialStage]);
 
   const handleAdvanceBeat = () => {
     if (!activeSpot) {
@@ -154,6 +239,7 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
         next % 2 === 1 ? 'wave' : activeSpot.reaction
       );
     } else {
+      sound.playCloseModal();
       setActiveSpot(null);
       setBeatIndex(0);
       setSpeechVisible(false);
@@ -161,14 +247,19 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
   };
 
   useEffect(() => {
-    if (!activeSpot) return;
+    if (!activeSpot && !chaptersOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Enter') {
+      if (event.key === 'Escape') {
+        sound.playCloseModal();
+        if (chaptersOpen) {
+          setChaptersOpen(false);
+        } else if (activeSpot) {
+          setActiveSpot(null);
+          setSpeechVisible(false);
+        }
+      } else if (event.key === 'Enter' && activeSpot && !chaptersOpen) {
         event.preventDefault();
         handleAdvanceBeat();
-      } else if (event.key === 'Escape') {
-        setActiveSpot(null);
-        setSpeechVisible(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -179,20 +270,54 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
     const next = !muted;
     setMuted(next);
     sound.setMuted(next);
+    if (!next) {
+      sound.playClick();
+    }
   };
 
   const handleSelectStage = (stageNumber: number) => {
+    setChaptersOpen(false);
+    if (stageNumber === currentStage.index) {
+      sound.playClick();
+      return;
+    }
     engineRef.current?.goToStage(stageNumber);
   };
 
   const handleReset = () => {
+    setChaptersOpen(false);
+    if (currentStage.index === 1) {
+      sound.playClick();
+      return;
+    }
     engineRef.current?.goToStage(1);
+  };
+
+  const handleClearProgress = () => {
+    sound.playClick();
+    const empty = new Set<string>();
+    setAllDiscoveredIds(empty);
+    setDiscoveredIds([]);
+    saveDiscovered(empty);
+    engineRef.current?.clearDiscovered();
+    showGreeting('Fresh start! All memories are glowing again.', 3400);
+  };
+
+  const handleBackHome = () => {
+    sound.playBack();
+    onBackHome();
+  };
+
+  const handleOpenPortfolio = () => {
+    sound.playNav();
+    onOpenPortfolio();
   };
 
   const hasPrev = currentStage.index > 1;
   const hasNext = currentStage.index < JOURNEY_CHAPTERS.length;
   const progressRatio =
     (currentStage.index - 1) / (JOURNEY_CHAPTERS.length - 1);
+  const overallPercent = Math.round((totalDiscoveredCount / totalSpots) * 100);
 
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden bg-[#f6e2be] select-none">
@@ -217,14 +342,14 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
             <div className="flex justify-center gap-3">
               <button
                 type="button"
-                onClick={onOpenPortfolio}
+                onClick={handleOpenPortfolio}
                 className="rounded-lg bg-[#e68a00] px-4 py-2 text-sm font-semibold text-white cursor-pointer"
               >
                 Info &amp; Projects
               </button>
               <button
                 type="button"
-                onClick={onBackHome}
+                onClick={handleBackHome}
                 className="rounded-lg border border-[#d9c39b] px-4 py-2 text-sm font-semibold text-[#2a1f18] cursor-pointer"
               >
                 Back to menu
@@ -236,6 +361,7 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
 
       {/* Interactive floating pins anchored directly to real 3D props inside the scene */}
       {!contextLost &&
+        !chaptersOpen &&
         hotspots.map((spot) =>
           spot.visible ? (
             <button
@@ -270,7 +396,7 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
         )}
 
       {/* Friendly interactive speech bubble floating cleanly above the character's head */}
-      {speechVisible && bubblePos.visible && speechText && (
+      {!chaptersOpen && speechVisible && bubblePos.visible && speechText && (
         <div
           className={`${
             activeSpot ? 'pointer-events-auto' : 'pointer-events-none'
@@ -316,6 +442,7 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
                       href={activeSpot.externalUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={() => sound.playClick()}
                       className="inline-flex items-center gap-1 rounded-lg border border-[#d9c39b] bg-white px-2.5 py-1 text-xs font-semibold text-[#2a1f18] hover:bg-[#fef3d6] transition-colors"
                     >
                       {activeSpot.externalLabel ?? 'Open'}
@@ -350,37 +477,55 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
         </div>
       )}
 
-      {/* Clean Minimal Top Bar */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 p-4 sm:p-5">
-        <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-[#e3d2b0] bg-[#fffbf2]/94 px-2 py-1.5 shadow-sm">
+      {/* Clean Minimal Top Bar with Quick-Jump Chapters Button */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 p-3 sm:p-5">
+        <div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-[#e3d2b0] bg-[#fffbf2]/94 px-2 py-1.5 shadow-sm min-w-0">
           <button
             type="button"
-            onClick={onBackHome}
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs sm:text-sm font-semibold text-[#2a1f18] hover:bg-[#fff2d4] transition-colors cursor-pointer whitespace-nowrap"
+            onClick={handleBackHome}
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs sm:text-sm font-semibold text-[#2a1f18] hover:bg-[#fff2d4] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="h-4 w-4" />
             <span className="hidden sm:inline">Menu</span>
           </button>
-          <span aria-hidden="true" className="h-4 w-px bg-[#e3d2b0]" />
-          <div className="px-1.5 text-xs sm:text-sm leading-tight whitespace-nowrap tabular-nums">
+          <span aria-hidden="true" className="h-4 w-px bg-[#e3d2b0] shrink-0" />
+          <button
+            type="button"
+            onClick={() => {
+              sound.playOpenModal();
+              setChaptersOpen(true);
+            }}
+            aria-expanded={chaptersOpen}
+            aria-label="Open chapters quick jump menu"
+            className="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-xs sm:text-sm leading-tight whitespace-nowrap hover:bg-[#fff2d4] transition-colors cursor-pointer tabular-nums min-w-0"
+          >
+            <Map className="h-3.5 w-3.5 text-[#c26d00] shrink-0" />
             <span className="font-semibold text-[#c26d00]">
               0{currentStage.index}/0{JOURNEY_CHAPTERS.length}
-            </span>{' '}
-            <span className="font-semibold text-[#2a1f18]">
+            </span>
+            <span className="font-semibold text-[#2a1f18] truncate">
               {currentStage.stageLabel}
             </span>
             <span className="hidden md:inline text-[#6b5748]">
-              {' '}
               · {currentStage.activityLabel}
             </span>
-          </div>
+          </button>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-[#e3d2b0] bg-[#fffbf2]/94 px-2 py-1.5 shadow-sm">
-          <span className="px-2 text-xs font-semibold text-[#5e4a3b] tabular-nums whitespace-nowrap">
+        <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-[#e3d2b0] bg-[#fffbf2]/94 px-2 py-1.5 shadow-sm shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              sound.playOpenModal();
+              setChaptersOpen(true);
+            }}
+            title="View saved memory progress across all chapters"
+            className="px-2 py-1 rounded-lg text-xs font-semibold text-[#5e4a3b] hover:bg-[#fff2d4] transition-colors tabular-nums whitespace-nowrap cursor-pointer"
+          >
             <span className="text-[#c26d00]">{discoveredIds.length}</span>/
-            {currentStage.storySpots.length} found
-          </span>
+            {currentStage.storySpots.length}
+            <span className="hidden sm:inline"> found</span>
+          </button>
           <span aria-hidden="true" className="h-4 w-px bg-[#e3d2b0]" />
           <button
             type="button"
@@ -407,12 +552,12 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
         </div>
       </div>
 
-      {/* Slim Vertical Top-to-Bottom Stage Rail (Childhood -> Today) */}
+      {/* Slim Vertical Top-to-Bottom Stage Rail (sm+ screens, with teal dots for completed chapters!) */}
       <div
         aria-label="Stage timeline"
         className="pointer-events-auto absolute right-4 sm:right-6 top-1/2 -translate-y-1/2 z-20 hidden sm:flex flex-col items-center"
       >
-        <div className="relative flex flex-col items-center justify-between h-52 w-6">
+        <div className="relative flex flex-col items-center justify-between h-56 w-6">
           <div className="absolute top-1.5 bottom-1.5 left-1/2 -translate-x-1/2 w-[2px] rounded-full bg-[#2a1f18]/22" />
           <div
             className="absolute top-1.5 left-1/2 -translate-x-1/2 w-[2px] rounded-full bg-[#e68a00] transition-all duration-300"
@@ -420,23 +565,31 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
           />
           {JOURNEY_CHAPTERS.map((chapter) => {
             const isCurrent = currentStage.index === chapter.index;
+            const foundInChapter = chapter.storySpots.filter((s) =>
+              allDiscoveredIds.has(s.id)
+            ).length;
+            const isCompleted =
+              chapter.storySpots.length > 0 &&
+              foundInChapter === chapter.storySpots.length;
             return (
               <button
                 key={chapter.id}
                 type="button"
                 onClick={() => handleSelectStage(chapter.index)}
-                aria-label={`Stage ${chapter.index}: ${chapter.stageLabel}`}
+                aria-label={`Stage ${chapter.index}: ${chapter.stageLabel} (${foundInChapter}/${chapter.storySpots.length} found)`}
                 className="group relative z-10 flex items-center justify-center h-5 w-5 cursor-pointer"
               >
                 <span
                   className={`block rounded-full transition-all duration-200 ${
                     isCurrent
                       ? 'h-3.5 w-3.5 bg-[#e68a00] ring-2 ring-white shadow'
-                      : 'h-2.5 w-2.5 bg-white/92 ring-1 ring-[#2a1f18]/30 group-hover:scale-125 group-hover:bg-[#f5b700]'
+                      : isCompleted
+                        ? 'h-2.5 w-2.5 bg-[#0f8b7c] ring-2 ring-white/90 group-hover:scale-125'
+                        : 'h-2.5 w-2.5 bg-white/92 ring-1 ring-[#2a1f18]/30 group-hover:scale-125 group-hover:bg-[#f5b700]'
                   }`}
                 />
-                <span className="pointer-events-none absolute right-6 rounded-md bg-[#2a1f18]/88 px-2 py-0.5 text-[11px] font-medium text-white whitespace-nowrap opacity-0 transition-opacity group-hover:opacity-100">
-                  {chapter.stageLabel}
+                <span className="pointer-events-none absolute right-6 rounded-md bg-[#2a1f18]/90 px-2 py-0.5 text-[11px] font-medium text-white whitespace-nowrap opacity-0 transition-opacity group-hover:opacity-100 tabular-nums">
+                  {chapter.stageLabel} · {foundInChapter}/{chapter.storySpots.length}
                 </span>
               </button>
             );
@@ -444,7 +597,137 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
         </div>
       </div>
 
-      {/* No static story card or modal — interact directly with the glowing pins & props inside the 3D scene! */}
+      {/* Quick-Jump Chapters & Saved Memory Progress Modal (works on mobile & desktop!) */}
+      {chaptersOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="chapters-modal-title"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#23180f]/55 p-4 sm:p-6"
+          onClick={() => {
+            sound.playCloseModal();
+            setChaptersOpen(false);
+          }}
+        >
+          <div
+            className="relative w-full max-w-lg max-h-[86vh] flex flex-col overflow-hidden rounded-2xl border border-[#e3d2b0] bg-[#fffbf2] shadow-2xl animate-fade-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-[#eadbc0] px-6 py-5">
+              <div>
+                <h2
+                  id="chapters-modal-title"
+                  className="font-display text-2xl font-semibold tracking-tight text-[#2a1f18]"
+                >
+                  Chapters &amp; progress
+                </h2>
+                <p className="mt-1 text-xs sm:text-sm text-[#6b5748] tabular-nums">
+                  {totalDiscoveredCount} of {totalSpots} memories discovered ({overallPercent}%)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playCloseModal();
+                  setChaptersOpen(false);
+                }}
+                aria-label="Close chapters menu"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#eadbc0] bg-white text-[#2a1f18] hover:bg-[#fff2d4] transition-colors cursor-pointer shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="px-6 pt-3 pb-1">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[#eadbc0]">
+                <div
+                  className="h-full rounded-full bg-[#0f8b7c] transition-all duration-300"
+                  style={{ width: `${overallPercent}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="overflow-y-auto px-4 py-3 space-y-1.5">
+              {JOURNEY_CHAPTERS.map((chapter) => {
+                const isCurrent = currentStage.index === chapter.index;
+                const foundInChapter = chapter.storySpots.filter((s) =>
+                  allDiscoveredIds.has(s.id)
+                ).length;
+                const isCompleted =
+                  chapter.storySpots.length > 0 &&
+                  foundInChapter === chapter.storySpots.length;
+
+                return (
+                  <button
+                    key={chapter.id}
+                    type="button"
+                    onClick={() => handleSelectStage(chapter.index)}
+                    className={`w-full flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors cursor-pointer ${
+                      isCurrent
+                        ? 'border-[#e68a00] bg-[#fef3d6]'
+                        : 'border-[#eadbc0] bg-white hover:bg-[#fff7e6]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg font-mono text-xs font-semibold shrink-0 tabular-nums ${
+                          isCompleted
+                            ? 'bg-[#0f8b7c] text-white'
+                            : isCurrent
+                              ? 'bg-[#e68a00] text-white'
+                              : 'bg-[#fff5e1] text-[#6b5748]'
+                        }`}
+                      >
+                        {isCompleted ? (
+                          <Check className="h-4 w-4" strokeWidth={2.75} />
+                        ) : (
+                          `0${chapter.index}`
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#2a1f18] truncate">
+                          {chapter.stageLabel}
+                        </p>
+                        <p className="text-xs text-[#6b5748] truncate">
+                          {chapter.activityLabel}
+                        </p>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
+                        isCompleted ? 'text-[#0f8b7c]' : 'text-[#6b5748]'
+                      }`}
+                    >
+                      {foundInChapter}/{chapter.storySpots.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-3 border-t border-[#eadbc0] px-6 py-3.5 text-xs">
+              <button
+                type="button"
+                onClick={handleOpenPortfolio}
+                className="inline-flex items-center gap-1.5 font-semibold text-[#2a1f18] hover:text-[#e68a00] transition-colors cursor-pointer"
+              >
+                Open Info &amp; Projects
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+              {totalDiscoveredCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearProgress}
+                  className="font-semibold text-[#6b5748] hover:text-[#d95236] transition-colors cursor-pointer"
+                >
+                  Clear saved progress
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Single Clean Bottom Interaction Bar — Play with the character + step stages! */}
       <div className="pointer-events-none absolute inset-x-0 bottom-4 sm:bottom-5 z-20 flex justify-center px-3">
@@ -493,7 +776,7 @@ export function JourneyView({ onBackHome, onOpenPortfolio }: JourneyViewProps) {
           ) : (
             <button
               type="button"
-              onClick={onOpenPortfolio}
+              onClick={handleOpenPortfolio}
               className="inline-flex items-center gap-1 rounded-xl bg-[#2a1f18] px-3 sm:px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#3f3025] transition-colors cursor-pointer whitespace-nowrap"
             >
               Projects

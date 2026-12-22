@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -7,12 +7,16 @@ import {
   Copy,
   Layers,
   Mail,
+  Menu,
   Sparkles,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
   ABOUT_IMAGE_URL,
   EDUCATION_HISTORY,
+  matchesProjectCategory,
   PROFILE,
   PROJECT_FILTERS,
   PROJECTS,
@@ -20,10 +24,19 @@ import {
   type ProjectCategory,
   type ProjectItem,
 } from '../data/portfolio';
+import { sound } from '../utils/audio';
+import {
+  ConfettiCanvas,
+  type ConfettiCanvasHandle,
+} from './ConfettiCanvas';
+import { ContactModal } from './ContactModal';
 
 interface PortfolioViewProps {
+  initialSection?: string;
+  initialProjectId?: string;
   onBackHome: () => void;
   onStartJourney: () => void;
+  onProjectHashChange?: (projectId: string | null) => void;
 }
 
 const ACCENT_STYLES: Record<
@@ -53,31 +66,128 @@ const ACCENT_STYLES: Record<
 };
 
 export function PortfolioView({
+  initialSection,
+  initialProjectId,
   onBackHome,
   onStartJourney,
+  onProjectHashChange,
 }: PortfolioViewProps) {
   const [activeFilter, setActiveFilter] = useState<ProjectCategory>('all');
-  const [activeProject, setActiveProject] = useState<ProjectItem | null>(null);
+  const [activeProject, setActiveProject] = useState<ProjectItem | null>(() => {
+    if (!initialProjectId) return null;
+    return PROJECTS.find((p) => p.id === initialProjectId) ?? null;
+  });
+  const [isContactOpen, setIsContactOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [muted, setMuted] = useState(() => sound.isMuted());
+  const viewedProjectsRef = useRef<Set<string>>(new Set());
+  const confettiRef = useRef<ConfettiCanvasHandle | null>(null);
 
-  const filteredProjects =
-    activeFilter === 'all'
-      ? PROJECTS
-      : PROJECTS.filter((project) => project.category === activeFilter);
+  const filteredProjects = PROJECTS.filter((project) =>
+    matchesProjectCategory(project, activeFilter)
+  );
+
+  useEffect(() => {
+    if (!initialProjectId) return;
+    const match = PROJECTS.find((p) => p.id === initialProjectId);
+    if (match) {
+      setActiveProject(match);
+    }
+  }, [initialProjectId]);
+
+  useEffect(() => {
+    if (!initialSection) return;
+    const timer = window.setTimeout(() => {
+      const target = document.getElementById(initialSection);
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [initialSection]);
 
   useEffect(() => {
     if (!activeProject) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        sound.playCloseModal();
         setActiveProject(null);
+        onProjectHashChange?.(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeProject]);
+  }, [activeProject, onProjectHashChange]);
 
-  const handleCopyEmail = async () => {
+  const handleToggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    sound.setMuted(next);
+    if (!next) {
+      sound.playClick();
+    }
+  };
+
+  const handleSelectFilter = (category: ProjectCategory) => {
+    if (category !== activeFilter) {
+      sound.playSelect();
+    } else {
+      sound.playClick();
+    }
+    setActiveFilter(category);
+  };
+
+  const getClickOrigin = (event?: MouseEvent<HTMLElement>) => {
+    if (!event) return { x: undefined, y: undefined };
+    if (event.clientX === 0 && event.clientY === 0) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }
+    return { x: event.clientX, y: event.clientY };
+  };
+
+  const handleOpenProject = (
+    project: ProjectItem,
+    event?: MouseEvent<HTMLElement>
+  ) => {
+    setActiveProject(project);
+    onProjectHashChange?.(project.id);
+    const { x, y } = getClickOrigin(event);
+    const seen = viewedProjectsRef.current;
+    const isNew = !seen.has(project.id);
+    seen.add(project.id);
+    const hitMilestone =
+      isNew && (seen.size === PROJECTS.length || (seen.size > 0 && seen.size % 5 === 0));
+
+    if (hitMilestone) {
+      sound.playMilestone();
+      confettiRef.current?.burst({ x, y, kind: 'milestone', accent: project.accentTheme });
+    } else {
+      sound.playOpenModal();
+      confettiRef.current?.burst({ x, y, kind: 'project', accent: project.accentTheme });
+    }
+  };
+
+  const handleCloseProject = () => {
+    sound.playCloseModal();
+    setActiveProject(null);
+    onProjectHashChange?.(null);
+  };
+
+  const handleEnterJourney = () => {
+    sound.playChapterUnlock();
+    onStartJourney();
+  };
+
+  const handleGoHome = () => {
+    sound.playBack();
+    onBackHome();
+  };
+
+  const handleCopyEmail = async (event?: MouseEvent<HTMLButtonElement>) => {
+    sound.playCopy();
+    const { x, y } = getClickOrigin(event);
+    confettiRef.current?.burst({ x, y, kind: 'copy' });
     try {
       await navigator.clipboard.writeText(PROFILE.email);
       setCopiedEmail(true);
@@ -95,21 +205,24 @@ export function PortfolioView({
   const handleProjectAction = (project: ProjectItem) => {
     if (project.id === 'journey-island') {
       setActiveProject(null);
+      sound.playChapterUnlock();
       onStartJourney();
     } else {
+      sound.playCloseModal();
       setActiveProject(null);
     }
   };
 
   return (
     <div className="min-h-screen bg-sun-canvas text-sun-ink">
+      <ConfettiCanvas ref={confettiRef} />
       {/* Strict 3-zone Top Bar Contract */}
       <header className="sticky top-0 z-30 border-b border-sun-border bg-sun-canvas/95">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-6 py-4">
           {/* Zone 1: Single wordmark */}
           <button
             type="button"
-            onClick={onBackHome}
+            onClick={handleGoHome}
             className="font-display text-xl font-semibold tracking-tight text-sun-ink hover:text-sun-amber transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {PROFILE.name}
@@ -118,50 +231,94 @@ export function PortfolioView({
           {/* Zone 2: Concise single-line nav links */}
           <nav
             aria-label="Primary"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-sun-muted"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-sun-muted"
           >
-            <a
-              href="#about"
-              className="hover:text-sun-ink transition-colors whitespace-nowrap shrink-0"
-            >
-              About
-            </a>
-            <a
-              href="#education"
-              className="hover:text-sun-ink transition-colors whitespace-nowrap shrink-0"
-            >
-              Education
-            </a>
-            <a
-              href="#projects"
-              className="hover:text-sun-ink transition-colors whitespace-nowrap shrink-0"
-            >
-              Projects
-            </a>
-            <a
-              href="#skills"
-              className="hover:text-sun-ink transition-colors whitespace-nowrap shrink-0"
-            >
-              Skills
-            </a>
-            <a
-              href="#contact"
-              className="hover:text-sun-ink transition-colors whitespace-nowrap shrink-0"
-            >
-              Contact
-            </a>
+            {[
+              { id: 'about', label: 'About' },
+              { id: 'education', label: 'Education' },
+              { id: 'projects', label: 'Projects' },
+              { id: 'note', label: 'Note' },
+              { id: 'skills', label: 'Skills' },
+              { id: 'contact', label: 'Contact' },
+            ].map((item) => (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                onClick={() => sound.playNav()}
+                className="hover:text-sun-ink transition-colors whitespace-nowrap shrink-0"
+              >
+                {item.label}
+              </a>
+            ))}
           </nav>
 
-          {/* Zone 3: 1 primary action */}
-          <button
-            type="button"
-            onClick={onStartJourney}
-            className="inline-flex items-center gap-2 rounded-lg bg-sun-amber px-4 py-2 text-sm font-semibold text-white hover:bg-[#cf7b00] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sun-ink"
-          >
-            <Compass className="h-4 w-4" />
-            3D Journey
-          </button>
+          {/* Zone 3: Sound toggle + primary action + mobile menu toggle */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+              title={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-sun-border bg-white text-sun-muted hover:text-sun-ink hover:bg-sun-surface transition-colors cursor-pointer"
+            >
+              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={handleEnterJourney}
+              className="inline-flex items-center gap-2 rounded-lg bg-sun-amber px-3.5 sm:px-4 py-2 text-sm font-semibold text-white hover:bg-[#cf7b00] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sun-ink"
+            >
+              <Compass className="h-4 w-4" />
+              <span className="hidden sm:inline">3D Journey</span>
+              <span className="sm:hidden">3D</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                setMobileMenuOpen((prev) => !prev);
+              }}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-portfolio-nav"
+              aria-label={mobileMenuOpen ? 'Close menu' : 'Open navigation menu'}
+              className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg border border-sun-border bg-white text-sun-ink hover:bg-sun-surface transition-colors cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
+
+        {/* Mobile navigation drawer */}
+        {mobileMenuOpen && (
+          <nav
+            id="mobile-portfolio-nav"
+            aria-label="Mobile navigation"
+            className="md:hidden border-t border-sun-border bg-sun-canvas px-6 py-4"
+          >
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { id: 'about', label: 'About' },
+                { id: 'education', label: 'Education' },
+                { id: 'projects', label: 'Projects' },
+                { id: 'note', label: 'Note' },
+                { id: 'skills', label: 'Skills' },
+                { id: 'contact', label: 'Contact' },
+              ].map((item) => (
+                <a
+                  key={item.id}
+                  href={`#${item.id}`}
+                  onClick={() => {
+                    sound.playNav();
+                    setMobileMenuOpen(false);
+                  }}
+                  className="rounded-lg border border-sun-border bg-white px-3.5 py-2.5 text-sm font-semibold text-sun-ink hover:bg-sun-surface transition-colors"
+                >
+                  {item.label}
+                </a>
+              ))}
+            </div>
+          </nav>
+        )}
       </header>
 
       <main className="mx-auto max-w-6xl px-6">
@@ -196,6 +353,7 @@ export function PortfolioView({
               <div className="flex flex-wrap items-center gap-4">
                 <a
                   href="#projects"
+                  onClick={() => sound.playNav()}
                   className="inline-flex items-center gap-2 rounded-lg bg-sun-ink px-5 py-2.5 text-sm font-semibold text-sun-canvas hover:bg-[#3e2f25] transition-colors whitespace-nowrap"
                 >
                   Browse projects
@@ -308,17 +466,16 @@ export function PortfolioView({
             >
               {PROJECT_FILTERS.map((filter) => {
                 const isActive = activeFilter === filter.id;
-                const count =
-                  filter.id === 'all'
-                    ? PROJECTS.length
-                    : PROJECTS.filter((project) => project.category === filter.id).length;
+                const count = PROJECTS.filter((project) =>
+                  matchesProjectCategory(project, filter.id)
+                ).length;
                 return (
                   <button
                     key={filter.id}
                     type="button"
                     role="tab"
                     aria-selected={isActive}
-                    onClick={() => setActiveFilter(filter.id)}
+                    onClick={() => handleSelectFilter(filter.id)}
                     className={`relative px-3.5 py-2 text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sun-amber rounded-t-md ${
                       isActive
                         ? 'text-sun-ink'
@@ -361,7 +518,7 @@ export function PortfolioView({
                   >
                     <button
                       type="button"
-                      onClick={() => setActiveProject(project)}
+                      onClick={(event) => handleOpenProject(project, event)}
                       className="flex flex-1 flex-col sm:flex-row sm:items-center gap-5 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sun-amber rounded-xl"
                     >
                       <div
@@ -405,6 +562,16 @@ export function PortfolioView({
                           href={project.repoUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={(event) => {
+                            sound.playClick();
+                            const { x, y } = getClickOrigin(event);
+                            confettiRef.current?.burst({
+                              x,
+                              y,
+                              kind: 'project',
+                              accent: project.accentTheme,
+                            });
+                          }}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-sun-border-strong bg-white px-4 py-2 text-sm font-semibold text-sun-ink hover:bg-sun-surface transition-colors whitespace-nowrap"
                         >
                           GitHub
@@ -413,7 +580,7 @@ export function PortfolioView({
                       ) : project.id === 'journey-island' ? (
                         <button
                           type="button"
-                          onClick={onStartJourney}
+                          onClick={handleEnterJourney}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-sun-border-strong bg-white px-4 py-2 text-sm font-semibold text-sun-ink hover:bg-sun-surface transition-colors whitespace-nowrap cursor-pointer"
                         >
                           Open 3D
@@ -431,7 +598,7 @@ export function PortfolioView({
                 </p>
                 <button
                   type="button"
-                  onClick={() => setActiveFilter('all')}
+                  onClick={() => handleSelectFilter('all')}
                   className="text-sm font-semibold text-sun-amber hover:text-sun-ink transition-colors cursor-pointer"
                 >
                   Show all projects
@@ -445,12 +612,73 @@ export function PortfolioView({
             {activeFilter !== 'all' && (
               <button
                 type="button"
-                onClick={() => setActiveFilter('all')}
+                onClick={() => handleSelectFilter('all')}
                 className="font-semibold text-sun-amber hover:text-sun-ink transition-colors cursor-pointer whitespace-nowrap"
               >
                 Show all ({PROJECTS.length})
               </button>
             )}
+          </div>
+        </section>
+
+        {/* Warm Closing Note & Invitation */}
+        <section
+          id="note"
+          aria-label="A warm note and invitation"
+          className="border-t border-sun-border py-12 sm:py-16 scroll-mt-20"
+        >
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+            <div className="lg:col-span-5">
+              <p className="font-mono text-xs text-sun-amber mb-2">
+                A note from Bintaro
+              </p>
+              <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-sun-ink leading-tight">
+                Thanks for walking through what I have been building.
+              </h2>
+            </div>
+
+            <div className="lg:col-span-7 space-y-4 text-base leading-[1.72] text-sun-muted max-w-[60ch]">
+              <p>
+                Every project above started from something small and real — a
+                borrowed laptop, a curious question, a neighborhood habit, or
+                simply wanting to play a game with someone I care about. None of
+                them are meant to be finished monuments; they are stepping
+                stones from a student who genuinely enjoys figuring things out.
+              </p>
+              <p>
+                If one of these ideas made you smile, sparked a question, or
+                reminded you of a problem worth solving, you are always warmly
+                welcome to reach out. No formal pitch needed — a friendly hello
+                is more than enough.
+              </p>
+              <p className="pt-2 font-display text-xl font-medium text-sun-ink">
+                There is no finish line for learning — not even close.
+                <span className="mt-1 block font-sans text-sm font-normal text-sun-muted">
+                  — {PROFILE.shortName}, still curious and still growing
+                </span>
+              </p>
+              <div className="flex flex-wrap items-center gap-4 pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playOpenModal();
+                    setIsContactOpen(true);
+                  }}
+                  className="inline-flex items-center gap-2 text-sm font-semibold text-sun-amber hover:text-sun-ink transition-colors cursor-pointer"
+                >
+                  Write a quick note
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleEnterJourney}
+                  className="inline-flex items-center gap-2 text-sm font-semibold text-sun-muted hover:text-sun-ink transition-colors cursor-pointer"
+                >
+                  Visit the 3D sunrise terrace
+                  <Compass className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -517,19 +745,23 @@ export function PortfolioView({
             <div className="flex flex-wrap items-center gap-3 shrink-0">
               <button
                 type="button"
-                onClick={onStartJourney}
+                onClick={handleEnterJourney}
                 className="inline-flex items-center gap-2 rounded-lg bg-sun-amber px-5 py-3 text-sm font-semibold text-white hover:bg-[#cf7b00] transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Compass className="h-4 w-4" />
                 Play 3D Journey
               </button>
-              <a
-                href={`mailto:${PROFILE.email}`}
-                className="inline-flex items-center gap-2 rounded-lg border border-sun-border-strong bg-white px-5 py-3 text-sm font-semibold text-sun-ink hover:bg-sun-canvas transition-colors whitespace-nowrap"
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playOpenModal();
+                  setIsContactOpen(true);
+                }}
+                className="inline-flex items-center gap-2 rounded-lg border border-sun-border-strong bg-white px-5 py-3 text-sm font-semibold text-sun-ink hover:bg-sun-canvas transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Mail className="h-4 w-4 text-sun-muted" />
-                Send email
-              </a>
+                Send a message
+              </button>
             </div>
           </div>
         </section>
@@ -541,14 +773,14 @@ export function PortfolioView({
           <div className="flex items-center gap-6">
             <button
               type="button"
-              onClick={onBackHome}
+              onClick={handleGoHome}
               className="hover:text-sun-ink transition-colors cursor-pointer whitespace-nowrap"
             >
               Back to welcome
             </button>
             <button
               type="button"
-              onClick={onStartJourney}
+              onClick={handleEnterJourney}
               className="hover:text-sun-ink transition-colors cursor-pointer whitespace-nowrap"
             >
               3D Journey
@@ -564,7 +796,7 @@ export function PortfolioView({
           aria-modal="true"
           aria-labelledby="project-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#23180f]/60 p-4 sm:p-6"
-          onClick={() => setActiveProject(null)}
+          onClick={handleCloseProject}
         >
           <div
             className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-sun-border bg-sun-canvas shadow-2xl animate-fade-up"
@@ -572,7 +804,7 @@ export function PortfolioView({
           >
             <button
               type="button"
-              onClick={() => setActiveProject(null)}
+              onClick={handleCloseProject}
               aria-label="Close project details"
               className="absolute right-4 top-4 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white text-sun-ink shadow-md hover:bg-sun-surface transition-colors cursor-pointer"
             >
@@ -641,6 +873,16 @@ export function PortfolioView({
                     href={activeProject.repoUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={(event) => {
+                      sound.playClick();
+                      const { x, y } = getClickOrigin(event);
+                      confettiRef.current?.burst({
+                        x,
+                        y,
+                        kind: 'project',
+                        accent: activeProject.accentTheme,
+                      });
+                    }}
                     className="inline-flex items-center gap-2 rounded-lg bg-sun-amber px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#cf7b00] transition-colors"
                   >
                     {activeProject.linkLabel}
@@ -659,7 +901,7 @@ export function PortfolioView({
 
                 <button
                   type="button"
-                  onClick={() => setActiveProject(null)}
+                  onClick={handleCloseProject}
                   className="inline-flex items-center gap-2 rounded-lg border border-sun-border-strong bg-white px-5 py-2.5 text-sm font-semibold text-sun-ink hover:bg-sun-surface transition-colors cursor-pointer"
                 >
                   Close preview
@@ -669,6 +911,26 @@ export function PortfolioView({
           </div>
         </div>
       )}
+
+      <ContactModal
+        isOpen={isContactOpen}
+        onClose={() => setIsContactOpen(false)}
+        onSubmitted={(origin) => {
+          confettiRef.current?.burst({
+            x: origin?.x,
+            y: origin?.y,
+            kind: 'milestone',
+            accent: 'teal',
+          });
+        }}
+        onCopied={(origin) => {
+          confettiRef.current?.burst({
+            x: origin?.x,
+            y: origin?.y,
+            kind: 'copy',
+          });
+        }}
+      />
     </div>
   );
 }

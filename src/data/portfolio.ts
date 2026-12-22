@@ -1,9 +1,20 @@
-export type ProjectCategory = 'all' | 'react' | 'laravel' | 'tools';
+export type ProjectCategory =
+  | 'all'
+  | 'full-stack'
+  | 'tools'
+  | '3d'
+  | 'mobile'
+  | 'embedded';
+export type ProjectKind =
+  | Exclude<ProjectCategory, 'all'>
+  | 'react'
+  | 'laravel'
+  | 'web';
 
 export interface ProjectItem {
   id: string;
   title: string;
-  category: Exclude<ProjectCategory, 'all'> | 'web';
+  category: ProjectKind;
   categoryLabel: string;
   year: string;
   role: string;
@@ -127,17 +138,37 @@ export const EDUCATION_HISTORY: EducationItem[] = [
 ];
 
 export const LANDING_BG_URL =
-  '/src/assets/images/landing_warm_world_1797735123654.jpg';
+  './src/assets/images/landing_warm_world_1797735123654.jpg';
 
 export const ABOUT_IMAGE_URL =
-  '/src/assets/images/project_sunlit_notes_1797735124964.jpg';
+  './src/assets/images/project_sunlit_notes_1797735124964.jpg';
 
 export const PROJECT_FILTERS: { id: ProjectCategory; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'react', label: 'React' },
-  { id: 'laravel', label: 'Laravel' },
+  { id: 'full-stack', label: 'Full-Stack' },
   { id: 'tools', label: 'Tools' },
+  { id: '3d', label: '3D' },
+  { id: 'mobile', label: 'Mobile' },
+  { id: 'embedded', label: 'Embedded' },
 ];
+
+export function matchesProjectCategory(
+  project: ProjectItem,
+  filter: ProjectCategory
+): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'full-stack') {
+    return (
+      project.category === 'full-stack' ||
+      project.category === 'web' ||
+      project.category === 'laravel'
+    );
+  }
+  if (filter === '3d') {
+    return project.category === '3d' || project.category === 'react';
+  }
+  return project.category === filter;
+}
 
 export const PROJECTS: ProjectItem[] = [
   {
@@ -158,7 +189,7 @@ export const PROJECTS: ProjectItem[] = [
       'Published on GitHub as a living project — always room to refine and learn more',
     ],
     stack: ['Web App', 'GitHub', 'Learning Build'],
-    imageUrl: '/src/assets/images/project_bisa_katering_1797803023211.jpg',
+    imageUrl: './src/assets/images/project_bisa_katering_1797803023211.jpg',
     accentTheme: 'amber',
     linkLabel: 'View on GitHub',
     repoUrl: 'https://github.com/ahmadramadhannn/bisa-katering',
@@ -181,7 +212,7 @@ export const PROJECTS: ProjectItem[] = [
       'Shared openly on GitHub as part of my ongoing journey',
     ],
     stack: ['Web App', 'GitHub', 'Learning Build'],
-    imageUrl: '/src/assets/images/project_lara_ticket_1797814531991.jpg',
+    imageUrl: './src/assets/images/project_lara_ticket_1797814531991.jpg',
     accentTheme: 'teal',
     linkLabel: 'View on GitHub',
     repoUrl: 'https://github.com/ahmadramadhannn/lara-ticket',
@@ -204,7 +235,7 @@ export const PROJECTS: ProjectItem[] = [
       'Published on GitHub as another practical step in my learning journey',
     ],
     stack: ['Utility Tool', 'GitHub', 'Learning Build'],
-    imageUrl: '/src/assets/images/project_together_move_1797836158369.jpg',
+    imageUrl: './src/assets/images/project_together_move_1797836158369.jpg',
     accentTheme: 'amber',
     linkLabel: 'View on GitHub',
     repoUrl: 'https://github.com/ahmadramadhannn/together-move-lazy',
@@ -227,7 +258,7 @@ export const PROJECTS: ProjectItem[] = [
       'Shared openly on GitHub as a practical project that keeps growing',
     ],
     stack: ['Utility Tool', 'GitHub', 'Learning Build'],
-    imageUrl: '/src/assets/images/project_mudah_titip_1797842571560.jpg',
+    imageUrl: './src/assets/images/project_mudah_titip_1797842571560.jpg',
     accentTheme: 'coral',
     linkLabel: 'View on GitHub',
     repoUrl: 'https://github.com/ahmadramadhannn/mudah-titip',
@@ -250,10 +281,194 @@ export const PROJECTS: ProjectItem[] = [
       'Shared openly on GitHub as part of my growing collection of practical tools',
     ],
     stack: ['JavaScript', 'API Routes', 'GitHub'],
-    imageUrl: '/src/assets/images/project_poti_1797875391018.jpg',
+    imageUrl: './src/assets/images/project_poti_1797875391018.jpg',
     accentTheme: 'sage',
     linkLabel: 'View on GitHub',
     repoUrl: 'https://github.com/ahmadramadhannn/poti',
+  },
+  {
+    id: 'fimo',
+    title: 'Fimo',
+    category: 'tools',
+    categoryLabel: 'CLI Tool',
+    year: '2026',
+    role: 'Creator & Builder',
+    status: 'On GitHub',
+    summary:
+      'A CLI tool for searching and finding local projects based on their build system and setup.',
+    description:
+      'With more and more experiments living on my machine, finding one specific project got surprisingly frustrating. I built Fimo as a practical CLI tool to search and locate projects quickly by their build system and metadata. Check out the repository on GitHub to see how it works.',
+    highlights: [
+      'Built to solve my own struggle of finding specific projects on my machine',
+      'Searches and filters local project folders based on their build system',
+      'Shared openly on GitHub alongside my other everyday developer tools',
+    ],
+    stack: ['CLI Tool', 'GitHub', 'Learning Build'],
+    imageUrl: './src/assets/images/project_fimo_1797876801433.jpg',
+    accentTheme: 'amber',
+    linkLabel: 'View on GitHub',
+    repoUrl: 'https://github.com/ahmadramadhannn/fimo',
+  },
+  {
+    id: 'task-clearer',
+    title: 'Task Clearer',
+    category: 'tools',
+    categoryLabel: 'Utility Tool',
+    year: '2026',
+    role: 'Creator & Builder',
+    status: 'On GitHub',
+    summary:
+      'A practical tool built for cleaning up after borrowing a computer — removing downloaded files, signing out, and leaving things spotless.',
+    description:
+      'Whenever I borrowed someone else’s laptop or computer, I always had to manually clean everything up before giving it back — deleting downloaded files, logging out of accounts, and making sure nothing was left behind. I built Task Clearer to make that routine cleanup quicker and easier. Visit the repository on GitHub to explore it.',
+    highlights: [
+      'Born from the routine chore of tidying up after using a borrowed computer',
+      'Helps clear downloaded files and sign out of accounts with less manual effort',
+      'Shared openly on GitHub as part of my growing set of everyday tools',
+    ],
+    stack: ['Utility Tool', 'GitHub', 'Learning Build'],
+    imageUrl: './src/assets/images/project_task_clearer_1797882648191.jpg',
+    accentTheme: 'teal',
+    linkLabel: 'View on GitHub',
+    repoUrl: 'https://github.com/ahmadramadhannn/task-clearer',
+  },
+  {
+    id: 'claim-trace',
+    title: 'ClaimTrace',
+    category: 'tools',
+    categoryLabel: 'Utility Tool',
+    year: '2026',
+    role: 'Creator & Builder',
+    status: 'On GitHub',
+    summary:
+      'A tool for properly referencing and tracing sources behind stories and posts shared on social media.',
+    description:
+      'I often post stories and thoughts on social media, and the usual quick way of citing a source never felt good enough to me. That pushed me to build ClaimTrace — a practical tool focused on keeping claims clearly tied back to their real sources. Check out the repository on GitHub to explore it.',
+    highlights: [
+      'Born from posting stories on social media and wanting stronger source references',
+      'Built to make tracing claims back to clear origins simpler and more reliable',
+      'Published openly on GitHub as another real-world everyday tool',
+    ],
+    stack: ['Utility Tool', 'GitHub', 'Learning Build'],
+    imageUrl: './src/assets/images/project_claim_trace_1797899540342.jpg',
+    accentTheme: 'coral',
+    linkLabel: 'View on GitHub',
+    repoUrl: 'https://github.com/ahmadramadhannn/claim-trace',
+  },
+  {
+    id: 'tsgoast',
+    title: 'tsgoast',
+    category: 'tools',
+    categoryLabel: 'Library',
+    year: '2026',
+    role: 'Creator & Learner',
+    status: 'On GitHub',
+    summary:
+      'A small Abstract Syntax Tree library in TypeScript and Go built to learn how parsers, tokens, and nodes work under the hood.',
+    description:
+      'I built tsgoast out of pure curiosity to understand what actually happens inside a parser — how source code becomes an abstract syntax tree made of nodes and relationships across TypeScript and Go. Visit the repository on GitHub to follow along.',
+    highlights: [
+      'Built to learn how parsers, AST nodes, and syntax trees actually work',
+      'Explores Abstract Syntax Tree concepts in TypeScript and Go',
+      'Shared openly on GitHub as a hands-on computer science learning build',
+    ],
+    stack: ['TypeScript', 'Go', 'AST', 'GitHub'],
+    imageUrl: './src/assets/images/project_tsgoast_1797903601048.jpg',
+    accentTheme: 'sage',
+    linkLabel: 'View on GitHub',
+    repoUrl: 'https://github.com/ahmadramadhannn/tsgoast',
+  },
+  {
+    id: 'tacttita',
+    title: 'Tacttita',
+    category: 'tools',
+    categoryLabel: 'Workspace Tool',
+    year: '2026',
+    role: 'Creator & Builder',
+    status: 'On GitHub',
+    summary:
+      'An experiment exploring a single board-style tool that can hold different fields and workflows in one place.',
+    description:
+      'In the real world, we usually keep separate boards for separate fields — which is genuinely great for staying focused. Tacttita started from a simple curious question: what if one tool could bring different fields together to use side by side? Explore the repository on GitHub to see how it takes shape.',
+    highlights: [
+      'Started from wondering what a single tool holding different fields could feel like',
+      'Respects focused separate boards while experimenting with a flexible shared setup',
+      'Shared openly on GitHub as a curiosity-driven build',
+    ],
+    stack: ['Workspace Tool', 'GitHub', 'Learning Build'],
+    imageUrl: './src/assets/images/project_tacttita_card_1797906946436.jpg',
+    accentTheme: 'amber',
+    linkLabel: 'View on GitHub',
+    repoUrl: 'https://github.com/ahmadramadhannn/tacttita',
+  },
+  {
+    id: 'game-together',
+    title: 'Game Together',
+    category: 'web',
+    categoryLabel: 'Browser Game',
+    year: '2026',
+    role: 'Creator & Builder',
+    status: 'On GitHub',
+    summary:
+      'A warm, playful multiplayer semi-3D browser game built so my girlfriend and I could play together.',
+    description:
+      'One of my favorite personal projects here — it started when my girlfriend wanted to play a game and asked me to join. I told her, "Let\'s build it and play together!" Everything about the game leans into warmth, fun, and happiness right inside the browser. Visit the repository on GitHub to explore it.',
+    highlights: [
+      'Born from a simple moment: building a game so we could play together',
+      'Designed as a multiplayer semi-3D experience playable right in the browser',
+      'Built around a warm, fun, and happy atmosphere',
+    ],
+    stack: ['Multiplayer', 'Semi-3D', 'GitHub'],
+    imageUrl: './src/assets/images/project_game_together_card_1797907880254.jpg',
+    accentTheme: 'coral',
+    linkLabel: 'View on GitHub',
+    repoUrl: 'https://github.com/ahmadramadhannn/game-together',
+  },
+  {
+    id: 'indonesia-national-library-multimedia',
+    title: 'National Library Multimedia',
+    category: 'tools',
+    categoryLabel: 'Session Tool',
+    year: '2026',
+    role: 'Creator & Builder',
+    status: 'On GitHub',
+    summary:
+      'A computer session time-limit tool inspired by borrowing a free multimedia PC at the Indonesian National Library.',
+    description:
+      'Earlier this year I visited the Indonesian National Library and borrowed one of their free computers. At the time, I was surprised there was no time limit or session system in place, so I built this project to explore solving that challenge. I think since around October they finally introduced a similar system of their own — I am glad to see it, and this remains a really memorable problem I tackled.',
+    highlights: [
+      'Inspired by borrowing a free public multimedia computer at the Indonesian National Library',
+      'Explores fair session time limits for shared library computers',
+      'Glad to see the library later adopting a similar idea — still a rewarding challenge to build',
+    ],
+    stack: ['Time Management', 'Library System', 'GitHub'],
+    imageUrl: './src/assets/images/project_perpusnas_multimedia_1797921082597.jpg',
+    accentTheme: 'sage',
+    linkLabel: 'View on GitHub',
+    repoUrl: 'https://github.com/ahmadramadhannn/indonesia-national-library-multimedia',
+  },
+  {
+    id: 'sambung',
+    title: 'Sambung',
+    category: 'web',
+    categoryLabel: 'Transit Game',
+    year: '2026',
+    role: 'Creator & Builder',
+    status: 'On GitHub',
+    summary:
+      'A game imagining decent public transport connecting two cities in one Indonesian province.',
+    description:
+      'Many cities in Indonesia lack decent public transport — or do not have any at all — leaving daily life heavily dependent on cars and motorcycles. Sambung started from a hopeful question: what would good public transport look like, and could cities in one province rely less on private vehicles by choosing transit instead? So I built a game where two cities in one province are connected by decent public transport.',
+    highlights: [
+      'Inspired by car- and motorcycle-dependent cities across Indonesia needing better transit',
+      'Explores what decent public transport connecting two cities in one province can look like',
+      'Shared openly on GitHub as one of the most fascinating projects I have built',
+    ],
+    stack: ['Transit Game', 'Two Cities', 'GitHub'],
+    imageUrl: './src/assets/images/project_sambung_card_1797947958286.jpg',
+    accentTheme: 'teal',
+    linkLabel: 'View on GitHub',
+    repoUrl: 'https://github.com/ahmadramadhannn/sambung',
   },
   {
     id: 'journey-island',
@@ -273,7 +488,7 @@ export const PROJECTS: ProjectItem[] = [
       'Textures and soft Web Audio chimes generated directly in code',
     ],
     stack: ['Three.js', 'React', 'TypeScript'],
-    imageUrl: '/src/assets/images/project_3d_island_1797735124297.jpg',
+    imageUrl: './src/assets/images/project_3d_island_1797735124297.jpg',
     accentTheme: 'teal',
     linkLabel: 'Open 3D Journey',
   },
@@ -733,12 +948,12 @@ export const JOURNEY_CHAPTERS: JourneyChapter[] = [
     index: 7,
     years: 'Night Exhibition',
     stageLabel: 'Projects',
-    activityLabel: 'Night Maker Plaza · 6 Exhibits',
+    activityLabel: 'Night Maker Plaza · 14 Exhibits',
     title: 'Moonlit Project Plaza',
     shortLabel: 'Projects',
     subtitle: 'A glowing night gallery showcasing what I build out of curiosity.',
     story:
-      'Welcome to the Moonlit Project Plaza — a simple showcase for the real things I build! Visit Together Move Lazy, Bisa Katering, the mini 3D Journey island, Poti, Mudah Titip, and Lara Ticket.',
+      'Welcome to the Moonlit Project Plaza — a simple showcase for the real things I build! Visit Together Move Lazy, Bisa Katering, Fimo, Game Together, Sambung, the mini 3D Journey island, ClaimTrace, National Library Multimedia, Tacttita, tsgoast, Poti, Mudah Titip, Task Clearer, and Lara Ticket.',
     favoriteMemory:
       'Turning curious "how does this work?" questions into real interactive builds.',
     lesson: 'Every project starts with a single curious question.',
@@ -749,8 +964,8 @@ export const JOURNEY_CHAPTERS: JourneyChapter[] = [
     sunColor: '#e8f1ff',
     groundTint: '#1d2738',
     greetings: [
-      'Welcome to the Night Maker Plaza — explore all 6 exhibits!',
-      'Tap Poti to hear how a JavaScript meta framework gap sparked it!',
+      'Welcome to the Night Maker Plaza — explore all 14 exhibits!',
+      'Check out Sambung right in the front center — two cities connected by transit!',
       'Every project here started from a real everyday curiosity!',
     ],
     storySpots: [
@@ -758,7 +973,7 @@ export const JOURNEY_CHAPTERS: JourneyChapter[] = [
         id: 'proj-together-move',
         label: 'Together Move',
         reaction: 'spin',
-        anchor: [-5.05, 2.15, 1.05],
+        anchor: [-7.45, 2.15, 2.05],
         externalUrl: 'https://github.com/ahmadramadhannn/together-move-lazy',
         externalLabel: 'GitHub',
         beats: [
@@ -771,7 +986,7 @@ export const JOURNEY_CHAPTERS: JourneyChapter[] = [
         id: 'proj-bisa-katering',
         label: 'Bisa Katering',
         reaction: 'cheer',
-        anchor: [-3.65, 2.85, -1.45],
+        anchor: [-7.55, 2.85, -1.35],
         externalUrl: 'https://github.com/ahmadramadhannn/bisa-katering',
         externalLabel: 'GitHub',
         beats: [
@@ -781,20 +996,112 @@ export const JOURNEY_CHAPTERS: JourneyChapter[] = [
         ],
       },
       {
+        id: 'proj-fimo',
+        label: 'Fimo',
+        reaction: 'spin',
+        anchor: [-5.05, 2.15, 1.15],
+        externalUrl: 'https://github.com/ahmadramadhannn/fimo',
+        externalLabel: 'GitHub',
+        beats: [
+          'Here is Fimo — my CLI tool for hunting down projects by their build system!',
+          'I built it because I kept struggling to find specific projects buried somewhere on my own machine.',
+          'Tap GitHub right here to check out the repository!',
+        ],
+      },
+      {
+        id: 'proj-game-together',
+        label: 'Game Together',
+        reaction: 'cheer',
+        anchor: [-2.55, 2.18, 0.5],
+        externalUrl: 'https://github.com/ahmadramadhannn/game-together',
+        externalLabel: 'GitHub',
+        beats: [
+          'This cozy duo island is Game Together — a multiplayer semi-3D browser game!',
+          'My girlfriend asked if we could play a game together, so I told her, "Let\'s build it and play together!"',
+          'It is all about warmth, fun, and happiness — tap GitHub right here to explore it!',
+        ],
+      },
+      {
+        id: 'proj-sambung',
+        label: 'Sambung',
+        reaction: 'cheer',
+        anchor: [0.0, 2.28, 0.25],
+        externalUrl: 'https://github.com/ahmadramadhannn/sambung',
+        externalLabel: 'GitHub',
+        beats: [
+          'Right here is Sambung — one of the most fascinating projects I have ever built!',
+          'So many cities in Indonesia lack decent public transport and depend heavily on cars and motorcycles.',
+          'I built a game where two cities in one province actually share decent public transport — tap GitHub to explore it!',
+        ],
+      },
+      {
         id: 'proj-3d-world',
         label: '3D Journey',
         reaction: 'spin',
-        anchor: [-1.2, 3.05, -2.85],
+        anchor: [-5.15, 3.05, -3.05],
         beats: [
           'Look inside the brass gimbal — a miniature island representing the very 3D journey you are playing right now!',
           'Built with Three.js, React, procedural textures, and soft Web Audio chimes right inside the browser.',
         ],
       },
       {
+        id: 'proj-claim-trace',
+        label: 'ClaimTrace',
+        reaction: 'cheer',
+        anchor: [-2.6, 2.55, -4.15],
+        externalUrl: 'https://github.com/ahmadramadhannn/claim-trace',
+        externalLabel: 'GitHub',
+        beats: [
+          'Right here is ClaimTrace — my source-tracing board!',
+          'I post a lot of stories on social media, and the usual way of citing a source never felt enough for me.',
+          'So I built ClaimTrace to tie claims back to their real sources clearly — tap GitHub right here to check it out!',
+        ],
+      },
+      {
+        id: 'proj-national-library',
+        label: 'National Library',
+        reaction: 'cheer',
+        anchor: [0.0, 2.9, -4.55],
+        externalUrl:
+          'https://github.com/ahmadramadhannn/indonesia-national-library-multimedia',
+        externalLabel: 'GitHub',
+        beats: [
+          'Right in the center is my Indonesian National Library Multimedia timer concept!',
+          'Earlier this year I borrowed their free computer and was surprised there was no time limit, so I built a session-limit tool for it.',
+          'I think around October they finally added a similar system — I am really glad, and it was still a super fun challenge! Tap GitHub to explore it.',
+        ],
+      },
+      {
+        id: 'proj-tacttita',
+        label: 'Tacttita',
+        reaction: 'cheer',
+        anchor: [2.6, 2.85, -4.15],
+        externalUrl: 'https://github.com/ahmadramadhannn/tacttita',
+        externalLabel: 'GitHub',
+        beats: [
+          'Right here is Tacttita — my multi-field board experiment!',
+          'Separate boards for different fields are actually great for staying focused, yet I got curious: what if one tool could hold different fields to use?',
+          'That curiosity sparked Tacttita — tap GitHub right here to explore the repository!',
+        ],
+      },
+      {
+        id: 'proj-tsgoast',
+        label: 'tsgoast',
+        reaction: 'spin',
+        anchor: [5.15, 2.45, -3.05],
+        externalUrl: 'https://github.com/ahmadramadhannn/tsgoast',
+        externalLabel: 'GitHub',
+        beats: [
+          'Look at this little brass-and-node tree — that is tsgoast!',
+          'It is a small Abstract Syntax Tree library in TypeScript and Go that I built simply to learn how parsers and AST nodes work.',
+          'Tap GitHub right here to explore the repository!',
+        ],
+      },
+      {
         id: 'proj-poti',
         label: 'Poti',
         reaction: 'cheer',
-        anchor: [1.35, 2.25, -2.8],
+        anchor: [7.55, 2.25, -1.35],
         externalUrl: 'https://github.com/ahmadramadhannn/poti',
         externalLabel: 'GitHub',
         beats: [
@@ -807,7 +1114,7 @@ export const JOURNEY_CHAPTERS: JourneyChapter[] = [
         id: 'proj-mudah-titip',
         label: 'Mudah Titip',
         reaction: 'cheer',
-        anchor: [3.65, 2.18, -1.35],
+        anchor: [2.55, 2.15, 0.5],
         externalUrl: 'https://github.com/ahmadramadhannn/mudah-titip',
         externalLabel: 'GitHub',
         beats: [
@@ -817,16 +1124,104 @@ export const JOURNEY_CHAPTERS: JourneyChapter[] = [
         ],
       },
       {
+        id: 'proj-task-clearer',
+        label: 'Task Clearer',
+        reaction: 'spin',
+        anchor: [5.05, 2.25, 1.15],
+        externalUrl: 'https://github.com/ahmadramadhannn/task-clearer',
+        externalLabel: 'GitHub',
+        beats: [
+          'This spotless mini laptop plinth is Task Clearer!',
+          'Whenever I borrowed someone else’s laptop, I always had to delete downloaded files and log out of everything manually before handing it back.',
+          'So I built this tool to make cleaning up effortless — tap GitHub right here to check it out!',
+        ],
+      },
+      {
         id: 'proj-lara-ticket',
         label: 'Lara Ticket',
         reaction: 'cheer',
-        anchor: [5.05, 2.18, 1.05],
+        anchor: [7.45, 2.18, 2.05],
         externalUrl: 'https://github.com/ahmadramadhannn/lara-ticket',
         externalLabel: 'GitHub',
         beats: [
           'Here is Lara Ticket — my bus ticketing web application!',
           'I built it to explore how bus routes, schedules, and ticket booking flows work in practice.',
           'Tap the GitHub button right here to check out the repository!',
+        ],
+      },
+    ],
+    pos: [0, 0],
+  },
+  {
+    id: 'conclusion',
+    index: 8,
+    years: 'Sunrise Terrace',
+    stageLabel: 'Thank You',
+    activityLabel: 'A Warm Note & Invitation',
+    title: 'Thank You for Walking With Me',
+    shortLabel: 'Farewell',
+    subtitle: 'A quiet thank-you, a small conclusion, and an open invitation.',
+    story:
+      'Thank you for taking a little time to walk through my story — from a messy little kid meeting a computer at age 6 in Bintaro, all the way to the Moonlit Project Plaza. Every chapter here is still unfolding, and there is always room for one more curious question, one more helpful tool, and a friendly conversation.',
+    favoriteMemory:
+      'Sharing what I am still learning with anyone curious enough to stop by.',
+    lesson: 'Good technology starts with warmth, curiosity, and wanting to help.',
+    color: '#e68a00',
+    skyTop: '#6b8fd6',
+    skyBottom: '#ffd1a3',
+    fogColor: '#f8d8b8',
+    sunColor: '#fff0cc',
+    groundTint: '#8cb86a',
+    greetings: [
+      'Thank you for walking through my story all the way to the sunrise terrace!',
+      'Tap the 4 glowing spots for a warm thank-you, conclusion, and invitation.',
+      'Door is always open — feel free to say hello anytime!',
+    ],
+    storySpots: [
+      {
+        id: 'thank-you-lantern',
+        label: 'Thank You',
+        reaction: 'wave',
+        anchor: [1.35, 2.75, -0.7],
+        beats: [
+          'First of all — truly, thank you for visiting my little corner of the internet!',
+          'Walking from my first computer at age 6 all the way through school and into those 14 projects means a lot to share.',
+          'Whether you just smiled at one detail or explored every single beacon, I am genuinely glad you stopped by.',
+        ],
+      },
+      {
+        id: 'keep-curious-bench',
+        label: 'Stay Curious',
+        reaction: 'cheer',
+        anchor: [-0.25, 1.55, -1.65],
+        beats: [
+          'If there is a conclusion to all of this, it is a simple one: I still feel like a beginner in the best way.',
+          'Every project started with a messy question, a tiny everyday annoyance, or wanting to make life a bit lighter for someone.',
+          'There is no finish line for learning — not even close. Keep asking how things work.',
+        ],
+      },
+      {
+        id: 'open-invitation',
+        label: 'Say Hello',
+        reaction: 'cheer',
+        anchor: [1.9, 1.68, 1.4],
+        externalUrl: 'mailto:ahmadramadannesia@gmail.com',
+        externalLabel: 'Email Me',
+        beats: [
+          'If a project sparked an idea, if you want to chat about tech, games, or public transport, or if you just want to say hi — you are warmly invited!',
+          'You do not need a formal pitch. A simple hello is always more than enough.',
+          'Tap Email Me right here, or head back to the portfolio to use the contact form anytime.',
+        ],
+      },
+      {
+        id: 'next-chapter-sign',
+        label: 'Still Growing',
+        reaction: 'spin',
+        anchor: [-2.5, 1.78, 1.85],
+        beats: [
+          'This terrace is not an ending — just a warm pause before the next chapter.',
+          'New experiments, better habits, and more stories are already on the way.',
+          'Take care out there, stay curious, and I hope our paths cross again soon!',
         ],
       },
     ],

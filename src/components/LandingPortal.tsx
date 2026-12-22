@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ArrowRight, BookOpen, Compass } from 'lucide-react';
+import { ArrowRight, BookOpen, Compass, Volume2, VolumeX } from 'lucide-react';
 import { LANDING_BG_URL, PROFILE } from '../data/portfolio';
+import { sound } from '../utils/audio';
 
 interface LandingPortalProps {
   onSelectPortfolio: () => void;
@@ -12,9 +13,28 @@ export function LandingPortal({
   onSelectJourney,
 }: LandingPortalProps) {
   const [imgError, setImgError] = useState(false);
+  const [muted, setMuted] = useState(() => sound.isMuted());
+
+  const handleToggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    sound.setMuted(next);
+    if (!next) {
+      sound.playClick();
+    }
+  };
 
   return (
     <main className="relative min-h-[100dvh] w-full overflow-hidden flex items-center justify-center bg-[#f6e8c8]">
+      <button
+        type="button"
+        onClick={handleToggleMute}
+        aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+        title={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+        className="absolute right-5 top-5 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#fffbf2]/88 text-[#2a1f18] shadow-md hover:bg-white transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f59e0b]"
+      >
+        {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+      </button>
       {/* Sunlit meadow panoramic backdrop */}
       {!imgError ? (
         <img
@@ -71,7 +91,10 @@ export function LandingPortal({
           {/* Option 1: Info & Projects */}
           <button
             type="button"
-            onClick={onSelectPortfolio}
+            onClick={() => {
+              sound.playNav();
+              onSelectPortfolio();
+            }}
             className="group relative flex flex-col items-start text-left rounded-2xl bg-[#fffbf2]/95 hover:bg-white text-[#2a1f18] p-6 sm:p-7 shadow-[0_18px_45px_rgba(35,24,15,0.22)] transition-all duration-200 hover:-translate-y-1 focus:outline-none focus-visible:ring-4 focus-visible:ring-[#f59e0b] cursor-pointer"
           >
             <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[#fef0c7] text-[#c26d00]">
@@ -93,7 +116,10 @@ export function LandingPortal({
           {/* Option 2: Interactive Semi-3D Journey */}
           <button
             type="button"
-            onClick={onSelectJourney}
+            onClick={() => {
+              sound.playChapterUnlock();
+              onSelectJourney();
+            }}
             className="group relative flex flex-col items-start text-left rounded-2xl bg-[#e68a00] hover:bg-[#d97d00] text-white p-6 sm:p-7 shadow-[0_18px_45px_rgba(35,24,15,0.28)] transition-all duration-200 hover:-translate-y-1 focus:outline-none focus-visible:ring-4 focus-visible:ring-white cursor-pointer"
           >
             <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/20 text-white">

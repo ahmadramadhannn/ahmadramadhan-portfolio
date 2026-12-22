@@ -125,7 +125,10 @@ export class JourneyEngine {
   private worldStage = new THREE.Group();
   private dioramas: StageDioramaHandle[] = [];
   private storyGems: StoryGemEntry[] = [];
+  private storyGemsByStage = new Map<number, StoryGemEntry[]>();
   private discoveredByStage = new Map<number, Set<string>>();
+  private viewW = 320;
+  private viewH = 320;
   private gemGeo = new THREE.OctahedronGeometry(0.18, 0);
   private gemHitGeo = new THREE.SphereGeometry(0.55, 8, 8);
   private gemRingGeo = new THREE.RingGeometry(0.22, 0.29, 20);
@@ -204,10 +207,12 @@ export class JourneyEngine {
   constructor(
     container: HTMLElement,
     initialStageIndex: number,
-    callbacks: JourneyCallbacks
+    callbacks: JourneyCallbacks,
+    initialDiscoveredIds: string[] = []
   ) {
     this.container = container;
     this.callbacks = callbacks;
+    const savedDiscoveredSet = new Set(initialDiscoveredIds);
     this.currentStageIdx = THREE.MathUtils.clamp(
       initialStageIndex - 1,
       0,
@@ -220,19 +225,22 @@ export class JourneyEngine {
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
+      alpha: false,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.98;
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2)
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)
     );
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 320);
+    this.viewW = width;
+    this.viewH = height;
     this.renderer.setSize(width, height);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -297,17 +305,18 @@ export class JourneyEngine {
     this.disposables.push(sunGeo, this.sunDiscMat, haloGeo, this.sunHaloMat);
 
     // Balanced warm/cool studio lighting rig (smoothly shifts to crisp moonlit night on Stage 7!)
-    const isNightStage = this.currentStageIdx === JOURNEY_CHAPTERS.length - 1;
+    const isNightStage =
+      JOURNEY_CHAPTERS[this.currentStageIdx]?.id === 'projects-showcase';
     this.targetSunIntensity = isNightStage ? 0.92 : 1.55;
     this.targetHemiIntensity = isNightStage ? 0.42 : 0.65;
     this.targetRimIntensity = isNightStage ? 0.72 : 0.58;
-    this.sunDiscTargetX = isNightStage ? 12.2 : 7.6;
+    this.sunDiscTargetX = isNightStage ? 14.2 : 7.6;
     this.targetHaloOpacity = isNightStage ? 0.12 : 0.22;
     this.targetCharX = isNightStage ? 0.0 : -1.35;
-    this.targetCharZ = isNightStage ? 2.55 : 1.35;
-    this.targetCamZ = isNightStage ? 14.9 : 10.2;
-    this.targetCamBaseY = isNightStage ? 4.2 : 3.1;
-    this.targetLookY = isNightStage ? 1.98 : 1.55;
+    this.targetCharZ = isNightStage ? 3.65 : 1.35;
+    this.targetCamZ = isNightStage ? 20.4 : 10.2;
+    this.targetCamBaseY = isNightStage ? 5.65 : 3.1;
+    this.targetLookY = isNightStage ? 2.1 : 1.55;
     this.sunDisc.position.x = this.sunDiscTargetX;
     this.sunHaloMat.opacity = this.targetHaloOpacity;
     this.camera.position.set(0.0, this.targetCamBaseY, this.targetCamZ);
@@ -319,7 +328,7 @@ export class JourneyEngine {
     this.sunLight.position.set(14, 22, 16);
     if (!this.isSoftwareGl) {
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.set(2048, 2048);
+      this.sunLight.shadow.mapSize.set(1024, 1024);
       this.sunLight.shadow.camera.left = -10;
       this.sunLight.shadow.camera.right = 10;
       this.sunLight.shadow.camera.top = 10;
@@ -364,17 +373,26 @@ export class JourneyEngine {
       this.worldStage.add(diorama.group);
       this.dioramas.push(diorama);
 
-      this.discoveredByStage.set(idx, new Set());
+      const stageDiscovered = new Set<string>();
+      const stageGems: StoryGemEntry[] = [];
       for (const spot of chapter.storySpots) {
-        const gem = new THREE.Mesh(this.gemGeo, this.gemGoldMat);
+        const isAlreadyFound = savedDiscoveredSet.has(spot.id);
+        if (isAlreadyFound) {
+          stageDiscovered.add(spot.id);
+        }
+        const gem = new THREE.Mesh(
+          this.gemGeo,
+          isAlreadyFound ? this.gemFoundMat : this.gemGoldMat
+        );
         gem.position.set(spot.anchor[0], spot.anchor[1], spot.anchor[2]);
         const ring = new THREE.Mesh(this.gemRingGeo, this.gemRingMat);
         ring.position.set(spot.anchor[0], spot.anchor[1] - 0.16, spot.anchor[2]);
         ring.rotation.x = -Math.PI / 2;
+        ring.visible = !isAlreadyFound;
         const hitSphere = new THREE.Mesh(this.gemHitGeo, this.gemHitMat);
         hitSphere.position.set(spot.anchor[0], spot.anchor[1], spot.anchor[2]);
         diorama.group.add(gem, ring, hitSphere);
-        this.storyGems.push({
+        const entry: StoryGemEntry = {
           spot,
           stageIdx: idx,
           gem,
@@ -382,8 +400,12 @@ export class JourneyEngine {
           ring,
           baseY: spot.anchor[1],
           popTimer: 0,
-        });
+        };
+        this.storyGems.push(entry);
+        stageGems.push(entry);
       }
+      this.storyGemsByStage.set(idx, stageGems);
+      this.discoveredByStage.set(idx, stageDiscovered);
     });
 
     // Soft floating clouds & gentle ambient golden motes framing the miniature diorama
@@ -402,7 +424,14 @@ export class JourneyEngine {
     this.bindEvents();
     this.startLoop();
 
-    this.callbacks.onStageChange(initialChapter, initialChapter.greetings[0], []);
+    const initialFound = Array.from(
+      this.discoveredByStage.get(this.currentStageIdx) ?? []
+    );
+    this.callbacks.onStageChange(
+      initialChapter,
+      initialChapter.greetings[0],
+      initialFound
+    );
   }
 
   private buildSkyDetails() {
@@ -431,7 +460,7 @@ export class JourneyEngine {
         }
       });
     });
-    if (this.currentStageIdx === JOURNEY_CHAPTERS.length - 1) {
+    if (JOURNEY_CHAPTERS[this.currentStageIdx]?.id === 'projects-showcase') {
       this.targetCloudColor.set('#263a5c');
       for (const cMat of this.cloudMaterials) {
         cMat.color.copy(this.targetCloudColor);
@@ -477,6 +506,17 @@ export class JourneyEngine {
     }
   }
 
+  public clearDiscovered() {
+    for (const key of this.discoveredByStage.keys()) {
+      this.discoveredByStage.set(key, new Set());
+    }
+    for (const entry of this.storyGems) {
+      entry.gem.material = this.gemGoldMat;
+      entry.ring.visible = true;
+    }
+    this.lastHotspotKey = '';
+  }
+
   public goToStage(stageNumber: number) {
     const nextIdx = THREE.MathUtils.clamp(
       stageNumber - 1,
@@ -499,19 +539,19 @@ export class JourneyEngine {
     active.scale.setScalar(0.8);
 
     const ch = JOURNEY_CHAPTERS[nextIdx];
-    const sunHeights = [5.2, 4.7, 3.8, 0.8, 2.3, 3.4, 5.4];
+    const sunHeights = [5.2, 4.7, 3.8, 0.8, 2.3, 3.4, 5.4, 1.35];
     this.sunDiscTargetY = sunHeights[nextIdx] ?? 3.4;
-    const isNightStage = nextIdx === JOURNEY_CHAPTERS.length - 1;
+    const isNightStage = JOURNEY_CHAPTERS[nextIdx]?.id === 'projects-showcase';
     this.targetSunIntensity = isNightStage ? 0.92 : 1.55;
     this.targetHemiIntensity = isNightStage ? 0.42 : 0.65;
     this.targetRimIntensity = isNightStage ? 0.72 : 0.58;
-    this.sunDiscTargetX = isNightStage ? 12.2 : 7.6;
+    this.sunDiscTargetX = isNightStage ? 14.2 : 7.6;
     this.targetHaloOpacity = isNightStage ? 0.12 : 0.22;
     this.targetCharX = isNightStage ? 0.0 : -1.35;
-    this.targetCharZ = isNightStage ? 2.55 : 1.35;
-    this.targetCamZ = isNightStage ? 14.9 : 10.2;
-    this.targetCamBaseY = isNightStage ? 4.2 : 3.1;
-    this.targetLookY = isNightStage ? 1.98 : 1.55;
+    this.targetCharZ = isNightStage ? 3.65 : 1.35;
+    this.targetCamZ = isNightStage ? 20.4 : 10.2;
+    this.targetCamBaseY = isNightStage ? 5.65 : 3.1;
+    this.targetLookY = isNightStage ? 2.1 : 1.55;
     this.targetCloudColor.set(isNightStage ? '#263a5c' : '#fffcf5');
     this.targetGrowth = nextIdx / (JOURNEY_CHAPTERS.length - 1);
     _targetSkyTop.set(ch.skyTop);
@@ -708,6 +748,8 @@ export class JourneyEngine {
     if (this.disposed) return;
     const width = Math.max(this.container.clientWidth, 1);
     const height = Math.max(this.container.clientHeight, 1);
+    this.viewW = width;
+    this.viewH = height;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
@@ -1137,6 +1179,8 @@ export class JourneyEngine {
         part.obj.position.y = part.baseY + cycle * 0.85;
         const puffScale = Math.max(0.01, Math.sin(cycle * Math.PI) * 1.18);
         part.obj.scale.setScalar(puffScale);
+      } else if (part.kind === 'shuttle') {
+        part.obj.position.x = Math.sin(elapsed * part.speed + part.phase) * 0.42;
       }
     }
 
@@ -1146,8 +1190,6 @@ export class JourneyEngine {
         const wave =
           Math.sin(elapsed * 9.5) * 0.18 + Math.sin(elapsed * 15.2) * 0.1;
         wl.light.intensity = Math.max(0.6, wl.baseIntensity + wave);
-      } else {
-        wl.light.intensity = wl.baseIntensity;
       }
     }
 
@@ -1201,9 +1243,7 @@ export class JourneyEngine {
     this.camera.lookAt(0.08, this.targetLookY, -0.45);
 
     // 11b. Animate & project active stage 3D story beacons into interactive screen pins
-    const activeGems = this.storyGems.filter(
-      (g) => g.stageIdx === this.currentStageIdx
-    );
+    const activeGems = this.storyGemsByStage.get(this.currentStageIdx) ?? [];
     const foundSet = this.discoveredByStage.get(this.currentStageIdx) ?? new Set();
     const projectedSpots: HotspotScreenPos[] = [];
     for (let i = 0; i < activeGems.length; i++) {
@@ -1223,14 +1263,21 @@ export class JourneyEngine {
         entry.gem.scale.setScalar(1);
       }
 
-      entry.gem.getWorldPosition(_spotWorld);
-      _spotWorld.y += 0.34;
+      // Project from fixed baseY so idle gem bobbing stays in WebGL without churning React DOM pins
+      _spotWorld.set(
+        entry.gem.position.x,
+        entry.baseY + 0.34,
+        entry.gem.position.z
+      );
+      if (entry.gem.parent) {
+        entry.gem.parent.localToWorld(_spotWorld);
+      }
       _spotWorld.project(this.camera);
       projectedSpots.push({
         id: entry.spot.id,
         label: entry.spot.label,
-        x: ((_spotWorld.x + 1) / 2) * this.container.clientWidth,
-        y: ((-_spotWorld.y + 1) / 2) * this.container.clientHeight,
+        x: ((_spotWorld.x + 1) / 2) * this.viewW,
+        y: ((-_spotWorld.y + 1) / 2) * this.viewH,
         visible: _spotWorld.z < 1,
         discovered: foundSet.has(entry.spot.id),
       });
@@ -1252,8 +1299,8 @@ export class JourneyEngine {
       THREE.MathUtils.lerp(1.92, 2.55, this.currentGrowth) +
       Math.max(0, this.playerY);
     _headWorld.project(this.camera);
-    const sx = ((_headWorld.x + 1) / 2) * this.container.clientWidth;
-    const sy = ((-_headWorld.y + 1) / 2) * this.container.clientHeight;
+    const sx = ((_headWorld.x + 1) / 2) * this.viewW;
+    const sy = ((-_headWorld.y + 1) / 2) * this.viewH;
     if (Math.abs(sx - this.lastHeadX) > 1.5 || Math.abs(sy - this.lastHeadY) > 1.5) {
       this.lastHeadX = sx;
       this.lastHeadY = sy;

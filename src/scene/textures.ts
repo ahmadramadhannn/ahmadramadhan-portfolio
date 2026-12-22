@@ -425,6 +425,25 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+let _cachedPoolGlowTex: THREE.CanvasTexture | null = null;
+export function createPoolGlowTexture(): THREE.CanvasTexture {
+  if (_cachedPoolGlowTex) return _cachedPoolGlowTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255,255,255,0.68)');
+  grad.addColorStop(0.42, 'rgba(255,255,255,0.28)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _cachedPoolGlowTex = tex;
+  return tex;
+}
+
 export interface DynamicSkyTexture {
   texture: THREE.CanvasTexture;
   update: (topColor: THREE.Color, bottomColor: THREE.Color) => void;
