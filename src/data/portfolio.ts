@@ -27,6 +27,8 @@ export interface ProjectItem {
   status: string;
   linkLabel: string;
   repoUrl?: string;
+  liveUrl?: string;
+  liveLabel?: string;
 }
 
 export interface SkillGroup {
@@ -44,6 +46,8 @@ export interface StorySpot {
   anchor: [number, number, number];
   externalUrl?: string;
   externalLabel?: string;
+  liveUrl?: string;
+  liveLabel?: string;
 }
 
 export interface JourneyChapter {
@@ -201,11 +205,11 @@ export const PROJECTS: ProjectItem[] = [
     categoryLabel: 'Web App',
     year: '2026',
     role: 'Creator & Learner',
-    status: 'On GitHub',
+    status: 'Live & on GitHub',
     summary:
       'A bus ticketing web app built to explore routes, schedules, and passenger booking flows.',
     description:
-      'Lara Ticket is a bus ticket application added here as my next real project showcase. I built it to practice how bus routes, ticket booking, and everyday passenger flows come together in a web app. Visit the repository on GitHub to follow along and see the code.',
+      'Lara Ticket is a bus ticket application added here as my next real project showcase. I built it to practice how bus routes, ticket booking, and everyday passenger flows come together in a web app. Try the live app or visit the repository on GitHub to follow along and see the code.',
     highlights: [
       'Focused on practical bus ticketing and passenger booking workflows',
       'Built as a hands-on learning project exploring how real transit apps work',
@@ -216,6 +220,8 @@ export const PROJECTS: ProjectItem[] = [
     accentTheme: 'teal',
     linkLabel: 'View on GitHub',
     repoUrl: 'https://github.com/ahmadramadhannn/lara-ticket',
+    liveUrl: 'https://lara-ticket.up.railway.app/',
+    liveLabel: 'Live View',
   },
   {
     id: 'together-move-lazy',
@@ -408,11 +414,11 @@ export const PROJECTS: ProjectItem[] = [
     categoryLabel: 'Browser Game',
     year: '2026',
     role: 'Creator & Builder',
-    status: 'On GitHub',
+    status: 'Live & on GitHub',
     summary:
       'A warm, playful multiplayer semi-3D browser game built so my girlfriend and I could play together.',
     description:
-      'One of my favorite personal projects here — it started when my girlfriend wanted to play a game and asked me to join. I told her, "Let\'s build it and play together!" Everything about the game leans into warmth, fun, and happiness right inside the browser. Visit the repository on GitHub to explore it.',
+      'One of my favorite personal projects here — it started when my girlfriend wanted to play a game and asked me to join. I told her, "Let\'s build it and play together!" Everything about the game leans into warmth, fun, and happiness right inside the browser. Try the live game or visit the repository on GitHub to explore it.',
     highlights: [
       'Born from a simple moment: building a game so we could play together',
       'Designed as a multiplayer semi-3D experience playable right in the browser',
@@ -423,6 +429,8 @@ export const PROJECTS: ProjectItem[] = [
     accentTheme: 'coral',
     linkLabel: 'View on GitHub',
     repoUrl: 'https://github.com/ahmadramadhannn/game-together',
+    liveUrl: 'https://togetherland.ahmadramadannesia.workers.dev/',
+    liveLabel: 'Live View',
   },
   {
     id: 'indonesia-national-library-multimedia',
@@ -1015,10 +1023,12 @@ export const JOURNEY_CHAPTERS: JourneyChapter[] = [
         anchor: [-2.55, 2.18, 0.5],
         externalUrl: 'https://github.com/ahmadramadhannn/game-together',
         externalLabel: 'GitHub',
+        liveUrl: 'https://togetherland.ahmadramadannesia.workers.dev/',
+        liveLabel: 'Live',
         beats: [
           'This cozy duo island is Game Together — a multiplayer semi-3D browser game!',
           'My girlfriend asked if we could play a game together, so I told her, "Let\'s build it and play together!"',
-          'It is all about warmth, fun, and happiness — tap GitHub right here to explore it!',
+          'It is all about warmth, fun, and happiness — tap Live to play or GitHub to explore the code!',
         ],
       },
       {
@@ -1143,10 +1153,12 @@ export const JOURNEY_CHAPTERS: JourneyChapter[] = [
         anchor: [7.45, 2.18, 2.05],
         externalUrl: 'https://github.com/ahmadramadhannn/lara-ticket',
         externalLabel: 'GitHub',
+        liveUrl: 'https://lara-ticket.up.railway.app/',
+        liveLabel: 'Live',
         beats: [
           'Here is Lara Ticket — my bus ticketing web application!',
           'I built it to explore how bus routes, schedules, and ticket booking flows work in practice.',
-          'Tap the GitHub button right here to check out the repository!',
+          'Tap Live to try the app, or GitHub to check out the repository!',
         ],
       },
     ],

@@ -436,14 +436,26 @@ export function JourneyView({
                     />
                   ))}
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  {activeSpot.liveUrl && (
+                    <a
+                      href={activeSpot.liveUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => sound.playChapterUnlock()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#0f8b7c] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#0c7467] transition-colors whitespace-nowrap"
+                    >
+                      {activeSpot.liveLabel ?? 'Live'}
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </a>
+                  )}
                   {activeSpot.externalUrl && (
                     <a
                       href={activeSpot.externalUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() => sound.playClick()}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#d9c39b] bg-white px-2.5 py-1 text-xs font-semibold text-[#2a1f18] hover:bg-[#fef3d6] transition-colors"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#d9c39b] bg-white px-2.5 py-1 text-xs font-semibold text-[#2a1f18] hover:bg-[#fef3d6] transition-colors whitespace-nowrap"
                     >
                       {activeSpot.externalLabel ?? 'Open'}
                       <ArrowUpRight className="h-3.5 w-3.5" />

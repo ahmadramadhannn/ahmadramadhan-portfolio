@@ -559,7 +559,28 @@ export function PortfolioView({
                       </div>
                     </button>
 
-                    <div className="flex items-center gap-3 shrink-0 sm:pl-4">
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0 sm:pl-4">
+                      {project.liveUrl && (
+                        <a
+                          href={project.liveUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(event) => {
+                            sound.playChapterUnlock();
+                            const { x, y } = getClickOrigin(event);
+                            confettiRef.current?.burst({
+                              x,
+                              y,
+                              kind: 'milestone',
+                              accent: project.accentTheme,
+                            });
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-sun-teal px-4 py-2 text-sm font-semibold text-white hover:bg-[#0c7467] transition-colors whitespace-nowrap"
+                        >
+                          {project.liveLabel ?? 'Live View'}
+                          <ArrowUpRight className="h-4 w-4" />
+                        </a>
+                      )}
                       {project.repoUrl ? (
                         <a
                           href={project.repoUrl}
@@ -871,6 +892,28 @@ export function PortfolioView({
               </p>
 
               <div className="flex flex-wrap items-center gap-3">
+                {activeProject.liveUrl && (
+                  <a
+                    href={activeProject.liveUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(event) => {
+                      sound.playChapterUnlock();
+                      const { x, y } = getClickOrigin(event);
+                      confettiRef.current?.burst({
+                        x,
+                        y,
+                        kind: 'milestone',
+                        accent: activeProject.accentTheme,
+                      });
+                    }}
+                    className="inline-flex items-center gap-2 rounded-lg bg-sun-teal px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0c7467] transition-colors"
+                  >
+                    {activeProject.liveLabel ?? 'Live View'}
+                    <ArrowUpRight className="h-4 w-4" />
+                  </a>
+                )}
+
                 {activeProject.repoUrl ? (
                   <a
                     href={activeProject.repoUrl}
@@ -886,7 +929,11 @@ export function PortfolioView({
                         accent: activeProject.accentTheme,
                       });
                     }}
-                    className="inline-flex items-center gap-2 rounded-lg bg-sun-amber px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#cf7b00] transition-colors"
+                    className={
+                      activeProject.liveUrl
+                        ? 'inline-flex items-center gap-2 rounded-lg border border-sun-border-strong bg-white px-5 py-2.5 text-sm font-semibold text-sun-ink hover:bg-sun-surface transition-colors'
+                        : 'inline-flex items-center gap-2 rounded-lg bg-sun-amber px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#cf7b00] transition-colors'
+                    }
                   >
                     {activeProject.linkLabel}
                     <ArrowUpRight className="h-4 w-4" />
